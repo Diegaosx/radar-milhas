@@ -8,8 +8,10 @@ import {
 } from "../adapters/program-adapters.js";
 import { prisma } from "../db/prisma.js";
 import { ScraperAdapterError, type FareCandidate } from "../types/domain.js";
+import { env } from "../config/env.js";
 import { addDaysIso } from "./date-ranges.js";
 import { detectAndQueueDeals, summarizeRouteProgramOffer } from "./deal-detector.js";
+import { archiveExpiredFareSnapshots } from "./snapshot-archiver.js";
 
 export interface ProgramHealthInput {
   program: ProgramCode;
@@ -272,7 +274,8 @@ export async function collectOfertaVoos(input?: {
   });
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const lookbackSince = new Date(Date.now() - 7 * 86_400_000);
+  const lookbackDays = Math.max(env.HISTORY_LOOKBACK_DAYS, 365);
+  const lookbackSince = new Date(Date.now() - lookbackDays * 86_400_000);
   const recentSnapshots = await prisma.fareSnapshot.findMany({
     where: {
       routeId: targetRoute.id,
@@ -342,7 +345,17 @@ export async function verifyAndHealRoutine(options?: {
   const now = new Date();
   await prisma.$queryRaw`SELECT 1`;
 
-  const [routes, programs, recentDrifts, playbooks, snapshotsLast24h] = await Promise.all([
+  const repairsApplied: string[] = [];
+  if (!options?.readOnly) {
+    const archiveResult = await archiveExpiredFareSnapshots({ todayIso: now.toISOString().slice(0, 10) });
+    if (archiveResult.archivedCount > 0) {
+      repairsApplied.push(
+        `${archiveResult.archivedCount} tarifa(s) de datas passadas movida(s) para o historico antigo`,
+      );
+    }
+  }
+
+  const [routes, programs, recentDrifts, playbooks, snapshotsLast24h, archivedSnapshotsCount] = await Promise.all([
     prisma.monitoredRoute.findMany({ where: { active: true } }),
     prisma.programConfig.findMany({ orderBy: { program: "asc" } }),
     prisma.selectorDriftEvent.findMany({
@@ -357,6 +370,7 @@ export async function verifyAndHealRoutine(options?: {
     prisma.fareSnapshot.count({
       where: { scrapedAt: { gte: new Date(now.getTime() - 24 * 3_600_000) } },
     }),
+    prisma.archivedFareSnapshot.count(),
   ]);
 
   const staleRoutes = routes.filter((r) => {
@@ -384,8 +398,6 @@ export async function verifyAndHealRoutine(options?: {
     staleRoutesCount: staleRoutes.length,
     unresolvedDriftsCount: unresolvedDrifts.length,
   });
-
-  const repairsApplied: string[] = [];
 
   // 1. Auto-reset expired circuit breakers so the scheduler resumes automatically
   if (!options?.readOnly) {
@@ -480,6 +492,7 @@ export async function verifyAndHealRoutine(options?: {
     activeRoutesCount: routes.length,
     staleRoutesCount: staleRoutes.length,
     snapshotsLast24h,
+    archivedSnapshotsCount,
     unresolvedDriftsCount: unresolvedDrifts.length,
     repairsApplied,
     openCircuits: assessment.openCircuits,

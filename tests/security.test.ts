@@ -74,6 +74,14 @@ describe("API security & rate limiting", () => {
       });
       expect(resLive.statusCode).toBe(401);
 
+      const resArchiveMut = await app.inject({
+        method: "POST",
+        url: "/archive/expired",
+        headers,
+        payload: {},
+      });
+      expect(resArchiveMut.statusCode).toBe(401);
+
       const resPublicRoot = await app.inject({ method: "GET", url: "/", headers });
       expect(resPublicRoot.statusCode).toBe(200);
       expect(resPublicRoot.headers["x-content-type-options"]).toBe("nosniff");

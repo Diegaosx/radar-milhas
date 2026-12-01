@@ -81,6 +81,7 @@ model MonitoredRoute {
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
   snapshots              FareSnapshot[]
+  archivedSnapshots      ArchivedFareSnapshot[]
   alerts                 DealAlert[]
 
   @@unique([originIata, destinationIata, cabin])
@@ -108,6 +109,31 @@ model FareSnapshot {
 
   @@index([routeId, program, cabin, direction, travelDate, scrapedAt])
   @@index([program, scrapedAt])
+}
+
+model ArchivedFareSnapshot {
+  id                 String         @id @default(cuid())
+  originalSnapshotId String         @unique
+  routeId            String
+  route              MonitoredRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  program            ProgramCode
+  airline            String
+  cabin              CabinClass
+  direction          LegDirection
+  travelDate         DateTime       @db.Date
+  miles              Int
+  taxesBrl           Decimal?       @db.Decimal(10, 2)
+  stops              Int?
+  seatsAvailable     Int?
+  flightCode         String?
+  sourceMode         String         @default("OFFICIAL_CALENDAR")
+  rawPayload         Json?
+  scrapedAt          DateTime
+  archivedAt         DateTime       @default(now())
+
+  @@index([routeId, program, cabin, travelDate])
+  @@index([archivedAt])
+  @@index([travelDate])
 }
 
 model DealAlert {

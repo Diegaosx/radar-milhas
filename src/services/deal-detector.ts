@@ -290,7 +290,8 @@ export async function detectAndQueueDeals(): Promise<{
   const routes = await prisma.monitoredRoute.findMany({ where: { active: true } });
   const programs = await prisma.programConfig.findMany({ where: { enabled: true } });
 
-  const lookbackSince = new Date(Date.now() - env.HISTORY_LOOKBACK_DAYS * 86_400_000);
+  const lookbackDays = Math.max(env.HISTORY_LOOKBACK_DAYS, 365);
+  const lookbackSince = new Date(Date.now() - lookbackDays * 86_400_000);
   const cooldownSince = new Date(Date.now() - env.ALERT_COOLDOWN_HOURS * 3_600_000);
   const todayIso = new Date().toISOString().slice(0, 10);
 

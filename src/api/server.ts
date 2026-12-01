@@ -9,6 +9,7 @@ import { detectAndQueueDeals } from "../services/deal-detector.js";
 import { publishNextQueuedAlert } from "../services/publisher.js";
 import { collectOfertaVoos, verifyAndHealRoutine } from "../services/routine-verifier.js";
 import { runScheduledScanBatch } from "../services/scheduler.js";
+import { archiveExpiredFareSnapshots } from "../services/snapshot-archiver.js";
 import {
   getDashboardSummary,
   getPaginatedSnapshots,
@@ -52,6 +53,7 @@ const PUBLIC_GET_PATHS = new Set([
   "/verify/routine",
   "/dashboard/summary",
   "/dashboard/snapshots",
+  "/archive/snapshots",
 ]);
 
 function isPublicReadPath(urlPath: string): boolean {
@@ -239,35 +241,125 @@ export function buildServer() {
     if (!/^[a-z0-9_-]{4,40}$/i.test(routeId)) {
       return reply.code(400).send({ error: "Identificador de rota invalido" });
     }
-    const query = (request.query ?? {}) as { program?: string; limit?: string };
+    const query = (request.query ?? {}) as {
+      program?: string;
+      limit?: string;
+      includeArchived?: string;
+    };
     if (query.program && !Object.values(ProgramCode).includes(query.program as ProgramCode)) {
       return reply.code(400).send({ error: "Programa invalido" });
     }
     const take = Math.min(200, Math.max(1, Number(query.limit) || 100));
-    return prisma.fareSnapshot.findMany({
-      where: {
-        routeId,
-        ...(query.program ? { program: query.program as ProgramCode } : {}),
-      },
-      select: {
-        id: true,
-        routeId: true,
-        program: true,
-        airline: true,
-        cabin: true,
-        direction: true,
-        travelDate: true,
-        miles: true,
-        taxesBrl: true,
-        stops: true,
-        seatsAvailable: true,
-        flightCode: true,
-        sourceMode: true,
-        scrapedAt: true,
-      },
+    const baseWhere = {
+      routeId,
+      ...(query.program ? { program: query.program as ProgramCode } : {}),
+    };
+    const selectFields = {
+      id: true,
+      routeId: true,
+      program: true,
+      airline: true,
+      cabin: true,
+      direction: true,
+      travelDate: true,
+      miles: true,
+      taxesBrl: true,
+      stops: true,
+      seatsAvailable: true,
+      flightCode: true,
+      sourceMode: true,
+      scrapedAt: true,
+    } as const;
+
+    const activeRows = await prisma.fareSnapshot.findMany({
+      where: baseWhere,
+      select: selectFields,
       orderBy: [{ travelDate: "asc" }, { scrapedAt: "desc" }],
       take,
     });
+
+    if (query.includeArchived !== "true") {
+      return activeRows;
+    }
+
+    const archivedRows = await prisma.archivedFareSnapshot.findMany({
+      where: baseWhere,
+      select: {
+        ...selectFields,
+        originalSnapshotId: true,
+        archivedAt: true,
+      },
+      orderBy: [{ travelDate: "desc" }, { scrapedAt: "desc" }],
+      take,
+    });
+
+    return [
+      ...activeRows.map((row) => ({ ...row, archived: false, archivedAt: null })),
+      ...archivedRows.map((row) => ({ ...row, archived: true })),
+    ]
+      .sort((a, b) => {
+        const dtDiff = a.travelDate.getTime() - b.travelDate.getTime();
+        if (dtDiff !== 0) return dtDiff;
+        return b.scrapedAt.getTime() - a.scrapedAt.getTime();
+      })
+      .slice(0, take);
+  });
+
+  app.get("/archive/snapshots", async (request, reply) => {
+    const query = (request.query ?? {}) as {
+      routeId?: string;
+      program?: string;
+      page?: string;
+      pageSize?: string;
+    };
+    if (query.routeId && !/^[a-z0-9_-]{4,40}$/i.test(query.routeId)) {
+      return reply.code(400).send({ error: "Identificador de rota invalido" });
+    }
+    if (query.program && !Object.values(ProgramCode).includes(query.program as ProgramCode)) {
+      return reply.code(400).send({ error: "Programa invalido" });
+    }
+    const pageSize = Math.min(50, Math.max(5, Number(query.pageSize) || 20));
+    const requestedPage = Math.max(1, Number(query.page) || 1);
+    const where = {
+      ...(query.routeId ? { routeId: query.routeId } : {}),
+      ...(query.program ? { program: query.program as ProgramCode } : {}),
+    };
+
+    const total = await prisma.archivedFareSnapshot.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(requestedPage, totalPages);
+
+    const items = await prisma.archivedFareSnapshot.findMany({
+      where,
+      include: {
+        route: {
+          select: {
+            originIata: true,
+            originCity: true,
+            destinationIata: true,
+            destinationCity: true,
+            region: true,
+          },
+        },
+      },
+      orderBy: [{ travelDate: "desc" }, { scrapedAt: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+
+    return {
+      ok: true,
+      page,
+      pageSize,
+      total,
+      totalPages,
+      items,
+    };
+  });
+
+  app.post("/archive/expired", async (request) => {
+    const body = (request.body ?? {}) as { todayIso?: string; batchSize?: number };
+    return archiveExpiredFareSnapshots(body);
   });
 
   app.get("/deals", async (request, reply) => {

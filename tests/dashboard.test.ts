@@ -19,6 +19,10 @@ describe("dashboard helpers", () => {
     expect(html).toContain("id=\"routeOffersBody\"");
     expect(html).toContain("id=\"offerFilterPills\"");
     expect(html).toContain("COLLECTED_FIRST");
+    expect(html).toContain("DETECTED_DEALS");
+    expect(html).toContain("Ofertas detectadas");
+    expect(html).toContain("focusDetectedDeals()");
+    expect(html).toContain("id=\"offerProgramFilter\"");
     expect(html).toContain("formatMultilineHtml");
     expect(html).toContain("id=\"previewModal\"");
     expect(html).toContain("copyWhatsappText()");

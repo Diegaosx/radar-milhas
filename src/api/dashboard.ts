@@ -132,7 +132,8 @@ async function fetchOfferSummariesForRoutes(
     return new Map<string, { summary: RouteProgramOfferSummary; sample: SnapshotWithRoute }>();
   }
   const todayIso = new Date().toISOString().slice(0, 10);
-  const lookbackSince = new Date(Date.now() - 7 * 86_400_000);
+  const lookbackDays = Math.max(env.HISTORY_LOOKBACK_DAYS, 365);
+  const lookbackSince = new Date(Date.now() - lookbackDays * 86_400_000);
   const rows = await prisma.fareSnapshot.findMany({
     where: {
       routeId: { in: [...new Set(routeIds)] },
@@ -244,11 +245,12 @@ function buildSnapshotView(
  */
 export async function getDashboardSummary() {
   const since24h = new Date(Date.now() - 24 * 3_600_000);
-  const since7d = new Date(Date.now() - 7 * 86_400_000);
+  const lookbackDays = Math.max(env.HISTORY_LOOKBACK_DAYS, 365);
+  const sinceHistory = new Date(Date.now() - lookbackDays * 86_400_000);
   const todayIso = new Date().toISOString().slice(0, 10);
   const allRegions = Object.values(BrazilRegion);
 
-  const [routes, programs, deals, routine, recent7dRows, ...regionBestRows] = await Promise.all([
+  const [routes, programs, deals, dealsTotalCount, routine, recentHistoryRows, ...regionBestRows] = await Promise.all([
     prisma.monitoredRoute.findMany({
       where: { active: true },
       orderBy: [
@@ -265,12 +267,13 @@ export async function getDashboardSummary() {
     prisma.dealAlert.findMany({
       include: { route: true },
       orderBy: { createdAt: "desc" },
-      take: 30,
+      take: 200,
     }),
+    prisma.dealAlert.count(),
     verifyAndHealRoutine({ live: false, readOnly: true }),
     prisma.fareSnapshot.findMany({
       where: {
-        scrapedAt: { gte: since7d },
+        scrapedAt: { gte: sinceHistory },
         travelDate: { gte: new Date(`${todayIso}T00:00:00.000Z`) },
       },
       include: { route: true },
@@ -292,17 +295,46 @@ export async function getDashboardSummary() {
     programs.map((p) => [p.program, Number(p.milheiroBrl)]),
   );
 
-  const aggregatedOffers = aggregateOfferSummariesFromRows(recent7dRows, milheiroByProgram);
+  const latestDealByOfferKey = new Map<string, (typeof deals)[number]>();
+  for (const deal of deals) {
+    const key = makeOfferKey(deal.routeId, deal.program, deal.cabin);
+    if (!latestDealByOfferKey.has(key)) {
+      latestDealByOfferKey.set(key, deal);
+    }
+  }
+
+  const aggregatedOffers = aggregateOfferSummariesFromRows(recentHistoryRows, milheiroByProgram);
+
+  const attachDealMeta = (
+    view: ReturnType<typeof buildSnapshotView>,
+    offerKey: string,
+  ) => {
+    const deal = latestDealByOfferKey.get(offerKey);
+    return {
+      ...view,
+      isDetectedDeal: Boolean(deal),
+      dealId: deal?.id ?? null,
+      dealStatus: deal?.status ?? null,
+      dealDiscountPct:
+        deal?.discountPctVsAvg !== null && deal?.discountPctVsAvg !== undefined
+          ? Number(deal.discountPctVsAvg)
+          : null,
+      dealDetectedAt: deal ? deal.createdAt.toISOString() : null,
+    };
+  };
 
   const bestByRegion = regionBestRows
     .filter((row): row is NonNullable<typeof row> => row !== null)
     .map((row) => {
-      const offer = aggregatedOffers.get(makeOfferKey(row.routeId, row.program, row.cabin))?.summary;
-      return buildSnapshotView(row, milheiroByProgram, offer);
+      const offerKey = makeOfferKey(row.routeId, row.program, row.cabin);
+      const offer = aggregatedOffers.get(offerKey)?.summary;
+      return attachDealMeta(buildSnapshotView(row, milheiroByProgram, offer), offerKey);
     });
 
-  const routeOffers = [...aggregatedOffers.values()]
-    .map(({ summary, sample }) => buildSnapshotView(sample, milheiroByProgram, summary))
+  const routeOffers = [...aggregatedOffers.entries()]
+    .map(([offerKey, { summary, sample }]) =>
+      attachDealMeta(buildSnapshotView(sample, milheiroByProgram, summary), offerKey),
+    )
     .sort((a, b) => {
       if (a.isRoundTripComplete !== b.isRoundTripComplete) {
         return a.isRoundTripComplete ? -1 : 1;
@@ -312,11 +344,12 @@ export async function getDashboardSummary() {
       if (bTotalDates !== aTotalDates) return bTotalDates - aTotalDates;
       return a.totalRoundBrl - b.totalRoundBrl;
     })
-    .slice(0, 120);
+    .slice(0, 250);
 
   return {
     generatedAt: new Date().toISOString(),
     routine,
+    dealsTotalCount,
     bestByRegion,
     routeOffers,
     programs: programs.map((p) => ({
@@ -482,6 +515,11 @@ export function renderDashboardHtml(): string {
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
       position: relative;
     }
+    .card.clickable {
+      cursor: pointer; transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+    }
+    .card.clickable:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .card.clickable.active-filter { border-color: #0284c7; box-shadow: 0 0 0 1px #0284c7; }
     .kpi-head {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
@@ -529,6 +567,7 @@ export function renderDashboardHtml(): string {
     .badge.ok { color: var(--ok); }
     .badge.warn { color: var(--warn); }
     .badge.bad { color: var(--bad); }
+    .badge.deal { background: rgba(16, 185, 129, 0.14); color: #34d399; border-color: rgba(16, 185, 129, 0.45); }
     table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
     th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
     th { background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
@@ -642,7 +681,7 @@ export function renderDashboardHtml(): string {
       <div class="region-grid" id="regionCards"></div>
     </div>
 
-    <div class="section">
+    <div class="section" id="routeOffersSection">
       <div class="section-head">
         <div>
           <h2>Ofertas Multi-Datas por Rota (Ida e Volta)</h2>
@@ -659,6 +698,12 @@ export function renderDashboardHtml(): string {
           <option value="SUDESTE">Sudeste</option>
           <option value="SUL">Sul</option>
           <option value="INTERNACIONAL">Internacional</option>
+        </select>
+        <select id="offerProgramFilter" onchange="setOfferProgram(this.value)">
+          <option value="ALL">Todos os programas</option>
+          <option value="SMILES">Smiles</option>
+          <option value="LATAM_PASS">LATAM Pass</option>
+          <option value="TUDOAZUL">TudoAzul</option>
         </select>
         <input id="offerSearchInput" type="search" placeholder="Filtrar rota ou cidade (ex: VIX, EZE, Lima)..." oninput="setOfferSearch(this.value)" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;min-width:260px" />
       </div>
@@ -781,12 +826,12 @@ export function renderDashboardHtml(): string {
 
         <div class="doc-card">
           <div class="doc-title-row">
-            <span><span class="method-get">GET</span> <span class="doc-endpoint">/history/:routeId</span></span>
-            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/history/ROUTE_ID?program=LATAM_PASS&amp;limit=50&quot;')">Copiar curl</button>
+            <span><span class="method-get">GET</span> <span class="doc-endpoint">/history/:routeId</span> &amp; <span class="doc-endpoint">/archive/snapshots</span></span>
+            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/history/ROUTE_ID?program=LATAM_PASS&amp;includeArchived=true&amp;limit=50&quot;')">Copiar curl</button>
           </div>
-          <div class="doc-when"><strong>Quando usar:</strong> consultar a serie historica de precos de uma rota especifica ordenando por data do voo (use o <code class="mono">id</code> retornado em <code class="mono">/routes</code>).</div>
-          <div class="doc-params">Query opcional: <code class="mono">program</code> (LATAM_PASS, SMILES, TUDOAZUL), <code class="mono">limit</code> (1 a 200).</div>
-          <pre class="code-block">curl -s "https://milhas.hubagy.com/history/ROUTE_ID?program=LATAM_PASS&amp;limit=50"</pre>
+          <div class="doc-when"><strong>Quando usar:</strong> consultar a serie historica de precos de uma rota (use <code class="mono">includeArchived=true</code> para incluir datas ja passadas) ou navegar pela tabela antiga via <code class="mono">/archive/snapshots</code>.</div>
+          <div class="doc-params">Query opcional: <code class="mono">program</code>, <code class="mono">includeArchived=true</code>, <code class="mono">limit</code> (1 a 200) ou <code class="mono">page/pageSize</code> no arquivo.</div>
+          <pre class="code-block">curl -s "https://milhas.hubagy.com/archive/snapshots?page=1&amp;pageSize=20"</pre>
         </div>
 
         <div class="doc-card">
@@ -833,6 +878,7 @@ export function renderDashboardHtml(): string {
     let selectedRegion = 'ALL';
     let offerFilterMode = 'COLLECTED_FIRST';
     let offerRegionFilter = 'ALL';
+    let offerProgramFilter = 'ALL';
     let offerSearchQuery = '';
     let currentPage = 1;
     let pageSize = 20;
@@ -881,9 +927,16 @@ export function renderDashboardHtml(): string {
           tip: 'Total de precos de passagens coletados e gravados no banco nas ultimas 24 horas.'
         },
         {
+          label: 'Historico Arquivado',
+          val: r.archivedSnapshotsCount || 0,
+          tip: 'Datas de viagem ja passadas transferidas da tabela principal para a tabela historica antiga sem perda de dados.'
+        },
+        {
           label: 'Ofertas Detectadas',
-          val: d.deals.length,
-          tip: 'Emissoes encontradas abaixo da meta de milhas ou com queda relevante frente ao historico.'
+          val: d.dealsTotalCount ?? d.deals.length,
+          tip: 'Emissoes encontradas abaixo da meta de milhas ou com queda relevante frente ao historico. Clique para filtrar a tabela abaixo.',
+          onClick: 'focusDetectedDeals()',
+          active: offerFilterMode === 'DETECTED_DEALS'
         },
         {
           label: 'Drifts Abertos',
@@ -896,10 +949,10 @@ export function renderDashboardHtml(): string {
           tip: 'Saude geral: healthy (tudo ok), healed (corrigido automaticamente) ou degraded (requer verificacao).'
         }
       ].map(k =>
-        '<div class="card">' +
+        '<div class="card' + (k.onClick ? ' clickable' : '') + (k.active ? ' active-filter' : '') + '"' + (k.onClick ? ' onclick="' + k.onClick + '"' : '') + '>' +
           '<div class="kpi-head">' +
             '<span class="kpi-label">' + k.label + '</span>' +
-            '<span class="kpi-tip" tabindex="0" aria-label="' + esc(k.tip) + '" title="' + esc(k.tip) + '">?' +
+            '<span class="kpi-tip" tabindex="0" onclick="event.stopPropagation()" aria-label="' + esc(k.tip) + '" title="' + esc(k.tip) + '">?' +
               '<span class="tip-box">' + esc(k.tip) + '</span>' +
             '</span>' +
           '</div>' +
@@ -951,11 +1004,23 @@ export function renderDashboardHtml(): string {
 
     function setOfferFilter(mode) {
       offerFilterMode = mode;
-      renderRouteOffers();
+      renderSummary();
+    }
+
+    function focusDetectedDeals() {
+      offerFilterMode = 'DETECTED_DEALS';
+      renderSummary();
+      const el = document.getElementById('routeOffersSection');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     function setOfferRegion(reg) {
       offerRegionFilter = reg || 'ALL';
+      renderRouteOffers();
+    }
+
+    function setOfferProgram(prog) {
+      offerProgramFilter = prog || 'ALL';
       renderRouteOffers();
     }
 
@@ -965,8 +1030,11 @@ export function renderDashboardHtml(): string {
     }
 
     function renderRouteOffers() {
+      const allOffersSource = summaryData ? (summaryData.routeOffers || []) : [];
+      const detectedCount = allOffersSource.filter(o => o.isDetectedDeal).length;
       const modes = [
         { id: 'COLLECTED_FIRST', label: 'Ja coletadas (completas na frente)' },
+        { id: 'DETECTED_DEALS', label: 'Ofertas detectadas (' + detectedCount + ')' },
         { id: 'COMPLETE_ONLY', label: 'Ida + Volta completas' },
         { id: 'MULTI_DATE', label: 'Varias datas (>= 3)' },
       ];
@@ -977,8 +1045,15 @@ export function renderDashboardHtml(): string {
       ).join('');
 
       if (!summaryData) return;
-      const allOffers = (summaryData.routeOffers || []).slice();
+      const allOffers = allOffersSource.slice();
       allOffers.sort((a, b) => {
+        if (offerFilterMode === 'DETECTED_DEALS') {
+          if (a.isRoundTripComplete !== b.isRoundTripComplete) return a.isRoundTripComplete ? -1 : 1;
+          const aDisc = Number(a.dealDiscountPct || 0);
+          const bDisc = Number(b.dealDiscountPct || 0);
+          if (bDisc !== aDisc) return bDisc - aDisc;
+          return Number(a.totalRoundBrl || 0) - Number(b.totalRoundBrl || 0);
+        }
         if (a.isRoundTripComplete !== b.isRoundTripComplete) return a.isRoundTripComplete ? -1 : 1;
         const aTotal = (a.outboundDatesCount || 0) + (a.inboundDatesCount || 0);
         const bTotal = (b.outboundDatesCount || 0) + (b.inboundDatesCount || 0);
@@ -988,6 +1063,8 @@ export function renderDashboardHtml(): string {
 
       const filtered = allOffers.filter(o => {
         if (offerRegionFilter !== 'ALL' && o.region !== offerRegionFilter) return false;
+        if (offerProgramFilter !== 'ALL' && o.program !== offerProgramFilter) return false;
+        if (offerFilterMode === 'DETECTED_DEALS' && !o.isDetectedDeal) return false;
         if (offerFilterMode === 'COMPLETE_ONLY' && !o.isRoundTripComplete) return false;
         const totalDays = (o.outboundDatesCount || 0) + (o.inboundDatesCount || 0);
         if (offerFilterMode === 'MULTI_DATE' && totalDays < 3) return false;
@@ -1007,9 +1084,16 @@ export function renderDashboardHtml(): string {
             const inBadge = o.inboundDatesCount > 0
               ? '<span class="badge ok" style="margin-bottom:4px">' + esc(o.inboundDatesCount) + 'd volta</span><br>'
               : '<span class="badge warn" style="margin-bottom:4px">sem volta</span><br>';
+            const discLabel = o.dealDiscountPct && Number(o.dealDiscountPct) > 0
+              ? ' (-' + Number(o.dealDiscountPct).toFixed(1) + '%)'
+              : '';
+            const statusLabel = o.dealStatus === 'SENT' ? ' • enviada' : (o.dealStatus === 'QUEUED' ? ' • na fila' : '');
+            const dealBadge = o.isDetectedDeal
+              ? '<div style="margin-top:4px"><span class="badge deal">Oferta' + esc(discLabel + statusLabel) + '</span></div>'
+              : '';
             return '<tr class="flight-row" onclick="openPreviewByKey(\\'' + key + '\\')">' +
               '<td><span class="badge">' + esc(REGION_LABELS[o.region] || o.region) + '</span></td>' +
-              '<td class="mono">' + esc(o.route) + ' <span class="sub">(' + esc(o.destinationCity) + ')</span></td>' +
+              '<td class="mono">' + esc(o.route) + ' <span class="sub">(' + esc(o.destinationCity) + ')</span>' + dealBadge + '</td>' +
               '<td>' + esc(o.programLabel) + '</td>' +
               '<td><strong>' + fmtMiles(o.outboundMiles) + '</strong> / ' + esc(inMilesStr) + '</td>' +
               '<td class="mono" style="font-size:12px;white-space:pre-line">' + outBadge + esc(o.outboundDatesText) + '</td>' +
