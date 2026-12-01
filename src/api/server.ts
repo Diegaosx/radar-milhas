@@ -86,7 +86,10 @@ export function buildServer() {
   });
 
   app.get("/programs", async () => {
-    return prisma.programConfig.findMany({ orderBy: { program: "asc" } });
+    return prisma.programConfig.findMany({
+      where: { program: { not: "ECONOMILHA" } },
+      orderBy: { program: "asc" },
+    });
   });
 
   app.patch("/programs/:program", async (request, reply) => {

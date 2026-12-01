@@ -143,7 +143,10 @@ export async function getDashboardSummary() {
       where: { active: true },
       orderBy: [{ priority: "asc" }, { region: "asc" }, { destinationCity: "asc" }],
     }),
-    prisma.programConfig.findMany({ orderBy: { program: "asc" } }),
+    prisma.programConfig.findMany({
+      where: { program: { not: "ECONOMILHA" } },
+      orderBy: { program: "asc" },
+    }),
     prisma.dealAlert.findMany({
       include: { route: true },
       orderBy: { createdAt: "desc" },
@@ -227,7 +230,10 @@ export async function getPaginatedSnapshots(params: {
 
   const [total, programs] = await Promise.all([
     prisma.fareSnapshot.count({ where }),
-    prisma.programConfig.findMany({ orderBy: { program: "asc" } }),
+    prisma.programConfig.findMany({
+      where: { program: { not: "ECONOMILHA" } },
+      orderBy: { program: "asc" },
+    }),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));

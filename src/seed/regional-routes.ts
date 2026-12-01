@@ -31,13 +31,6 @@ const DEFAULT_PROGRAMS: Array<{
     milheiroBrl: 16.5,
     requiresAuth: false,
   },
-  {
-    program: "ECONOMILHA",
-    displayName: "EconoMilha",
-    airlineName: "EconoMilha",
-    milheiroBrl: 20.0,
-    requiresAuth: false,
-  },
 ];
 
 export interface StarterRouteSeed {
@@ -166,6 +159,8 @@ export const STARTER_ROUTES: StarterRouteSeed[] = [
 ];
 
 export async function runSeed(): Promise<void> {
+  await prisma.programConfig.deleteMany({ where: { program: "ECONOMILHA" } });
+
   for (const prog of DEFAULT_PROGRAMS) {
     await prisma.programConfig.upsert({
       where: { program: prog.program },
