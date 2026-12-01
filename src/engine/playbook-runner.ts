@@ -320,8 +320,8 @@ export class PlaybookRunner {
         ? renderTemplate(playbook.directSearchUrlTemplate, vars)
         : playbook.baseUrl;
 
-    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.waitForTimeout(1200);
+    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => undefined);
+    await page.waitForTimeout(1500);
 
     const initialGuard = await detectGuardFailure(page, playbook.guards);
     if (initialGuard) {
@@ -344,7 +344,7 @@ export class PlaybookRunner {
 
     // Fast path: direct URL did not trigger UI form steps if caller skipped them
     if (options?.preferDirectUrl && playbook.supportsDirectUrl && playbook.directSearchUrlTemplate) {
-      await page.waitForTimeout(4500);
+      await page.waitForTimeout(6500);
       const postDirectGuard = await detectGuardFailure(page, playbook.guards);
       if (postDirectGuard) {
         throw new ScraperAdapterError(

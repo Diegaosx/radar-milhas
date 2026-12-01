@@ -1,7 +1,10 @@
 import type { LegDirection, ProgramCode } from "@prisma/client";
 import type { Page } from "playwright";
 import type { FareCandidate, ScanRequest } from "../types/domain.js";
-import { PlaybookProgramAdapter, withProgramBrowserContext } from "./base-adapter.js";
+import {
+  PlaybookProgramAdapter,
+  withProgramProxyBrowserContext,
+} from "./base-adapter.js";
 import { loadPlaybook } from "../engine/playbook-store.js";
 import { PlaybookRunner } from "../engine/playbook-runner.js";
 import {
@@ -88,7 +91,7 @@ export class LatamPassAdapter extends PlaybookProgramAdapter {
     const playbook = await loadPlaybook(this.program);
     const runner = new PlaybookRunner();
 
-    return withProgramBrowserContext(this.program, async (_ctx, page) => {
+    return withProgramProxyBrowserContext(this.program, async (_ctx, page) => {
       const outboundOutput = await runner.run(page, playbook, buildScanTemplateVars(req), {
         preferDirectUrl: true,
       });

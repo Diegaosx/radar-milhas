@@ -24,6 +24,8 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((v) => v !== "false"),
+  RESIDENTIAL_PROXY_URL: z.string().optional().default(""),
+  RESIDENTIAL_PROXY_MODE: z.enum(["off", "fallback", "always"]).default("fallback"),
   BROWSER_PROFILES_DIR: z.string().default("./.browser-profiles"),
   ARTIFACTS_DIR: z.string().default("./.artifacts"),
   WHATSAPP_WEBHOOK_URL: z.string().optional().default(""),
