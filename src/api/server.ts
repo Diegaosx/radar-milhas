@@ -6,6 +6,7 @@ import { detectAndQueueDeals } from "../services/deal-detector.js";
 import { publishNextQueuedAlert } from "../services/publisher.js";
 import { collectOfertaVoos, verifyAndHealRoutine } from "../services/routine-verifier.js";
 import { runScheduledScanBatch } from "../services/scheduler.js";
+import { getDashboardSummary, renderDashboardHtml } from "./dashboard.js";
 
 const createRouteSchema = z.object({
   originIata: z.string().length(3).transform((s) => s.toUpperCase()),
@@ -31,6 +32,14 @@ const patchProgramSchema = z.object({
 
 export function buildServer() {
   const app = Fastify({ logger: true });
+
+  app.get("/", async (_request, reply) => {
+    return reply.type("text/html; charset=utf-8").send(renderDashboardHtml());
+  });
+
+  app.get("/dashboard/summary", async () => {
+    return getDashboardSummary();
+  });
 
   app.get("/health", async () => {
     await prisma.$queryRaw`SELECT 1`;
