@@ -20,6 +20,10 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((v) => v !== "false"),
+  ENABLE_HEADLESS_SCANNER: z
+    .string()
+    .optional()
+    .transform((v) => v !== "false"),
   BROWSER_PROFILES_DIR: z.string().default("./.browser-profiles"),
   ARTIFACTS_DIR: z.string().default("./.artifacts"),
   WHATSAPP_WEBHOOK_URL: z.string().optional().default(""),

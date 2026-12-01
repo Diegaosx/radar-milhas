@@ -12,11 +12,13 @@ async function main() {
   await server.listen({ port: env.PORT, host: env.HOST });
   server.log.info(`Radar Milhas online em http://${env.HOST}:${env.PORT}`);
 
-  const scanTimer = setInterval(() => {
-    runScheduledScanBatch({ routeLimit: 5, includeFallbackOnFailure: false }).catch((err) => {
-      server.log.error(err, "Falha no ciclo agendado de coleta");
-    });
-  }, env.SCAN_INTERVAL_MINUTES * 60_000);
+  const scanTimer = env.ENABLE_HEADLESS_SCANNER
+    ? setInterval(() => {
+        runScheduledScanBatch({ routeLimit: 5, includeFallbackOnFailure: false }).catch((err) => {
+          server.log.error(err, "Falha no ciclo agendado de coleta");
+        });
+      }, env.SCAN_INTERVAL_MINUTES * 60_000)
+    : null;
 
   const verifyTimer = setInterval(() => {
     verifyAndHealRoutine({ live: false }).catch((err) => {
@@ -37,7 +39,7 @@ async function main() {
   }, env.PUBLISH_INTERVAL_SECONDS * 1000);
 
   const shutdown = async () => {
-    clearInterval(scanTimer);
+    if (scanTimer) clearInterval(scanTimer);
     clearInterval(verifyTimer);
     clearInterval(detectTimer);
     clearInterval(publishTimer);
