@@ -342,7 +342,7 @@ export function renderDashboardHtml(): string {
     }
     .kpi-tip:hover, .kpi-tip:focus { color: var(--accent); border-color: var(--accent); }
     .tip-box {
-      position: absolute; bottom: calc(100% + 8px); right: -8px; width: 230px; z-index: 40;
+      position: absolute; top: calc(100% + 8px); right: -8px; width: 230px; z-index: 40;
       padding: 9px 11px; border-radius: 8px; font-size: 12px; font-weight: 400;
       text-transform: none; letter-spacing: normal; line-height: 1.4;
       background: #0f172a; color: #f8fafc; border: 1px solid #334155;
