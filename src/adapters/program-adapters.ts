@@ -1,8 +1,16 @@
 import type { LegDirection, ProgramCode } from "@prisma/client";
 import type { Page } from "playwright";
 import type { FareCandidate, ScanRequest } from "../types/domain.js";
-import { PlaybookProgramAdapter } from "./base-adapter.js";
-import { parsePtBrDecimal, parsePtBrInteger } from "./parse-utils.js";
+import { PlaybookProgramAdapter, withProgramBrowserContext } from "./base-adapter.js";
+import { loadPlaybook } from "../engine/playbook-store.js";
+import { PlaybookRunner } from "../engine/playbook-runner.js";
+import {
+  buildScanTemplateVars,
+  extractFaresFromJsonPayload,
+  parseLatamOfferCardText,
+  parsePtBrDecimal,
+  parsePtBrInteger,
+} from "./parse-utils.js";
 
 function mapEconomilhaProgram(label: string): { program: ProgramCode; airline: string } | null {
   const lower = label.toLowerCase();
@@ -71,26 +79,99 @@ export class TudoAzulAdapter extends PlaybookProgramAdapter {
 export class LatamPassAdapter extends PlaybookProgramAdapter {
   readonly program = "LATAM_PASS" as const;
   readonly defaultAirline = "LATAM";
+  protected override readonly preferDirectUrl = true;
+
+  override async scan(req: ScanRequest) {
+    const startedAt = Date.now();
+    const playbook = await loadPlaybook(this.program);
+    const runner = new PlaybookRunner();
+
+    return withProgramBrowserContext(this.program, async (_ctx, page) => {
+      const outboundOutput = await runner.run(page, playbook, buildScanTemplateVars(req), {
+        preferDirectUrl: true,
+      });
+      const outboundCandidates = await this.extractLegCandidates(
+        req,
+        "OUTBOUND",
+        req.outboundDate,
+        outboundOutput,
+      );
+
+      // Query inbound leg directly with trip=OW to bypass fare-selection modal steps
+      const inboundReq: ScanRequest = {
+        ...req,
+        originIata: req.destinationIata,
+        originCity: req.destinationCity,
+        destinationIata: req.originIata,
+        destinationCity: req.originCity,
+        outboundDate: req.inboundDate,
+      };
+      const inboundOutput = await runner.run(page, playbook, buildScanTemplateVars(inboundReq), {
+        preferDirectUrl: true,
+      });
+      const inboundCandidates = await this.extractLegCandidates(
+        req,
+        "INBOUND",
+        req.inboundDate,
+        inboundOutput,
+      );
+
+      return {
+        program: this.program,
+        candidates: [...outboundCandidates, ...inboundCandidates],
+        healedPlaybook: outboundOutput.healedPlaybook || inboundOutput.healedPlaybook,
+        durationMs: Date.now() - startedAt,
+      };
+    });
+  }
+
+  private async extractLegCandidates(
+    req: ScanRequest,
+    direction: LegDirection,
+    travelDate: string,
+    output: Awaited<ReturnType<PlaybookRunner["run"]>>,
+  ): Promise<FareCandidate[]> {
+    const fromJson = output.capturedPayloads.flatMap((captured) =>
+      extractFaresFromJsonPayload(captured.body, {
+        program: "LATAM_PASS",
+        defaultAirline: "LATAM",
+        cabin: req.cabin,
+        defaultDirection: direction,
+        fallbackDate: travelDate,
+      }),
+    );
+    if (fromJson.length > 0) return fromJson;
+
+    const cards = await output.finalPage
+      .locator("div[role='button']:has-text('milhas')")
+      .allInnerTexts()
+      .catch(() => []);
+
+    const candidates: FareCandidate[] = [];
+    for (const text of cards.slice(0, 30)) {
+      const parsed = parseLatamOfferCardText(text, {
+        cabin: req.cabin,
+        direction,
+        travelDate,
+      });
+      if (parsed) candidates.push(parsed);
+    }
+    return candidates;
+  }
 
   protected async extractFromDom(req: ScanRequest, page: Page): Promise<FareCandidate[]> {
-    const cards = await page.locator("li[data-testid*='flight'], [class*='FlightCard']").allInnerTexts();
+    const cards = await page
+      .locator("div[role='button']:has-text('milhas')")
+      .allInnerTexts()
+      .catch(() => []);
     const candidates: FareCandidate[] = [];
-    for (const text of cards.slice(0, 20)) {
-      const milesMatch = /([\d.]{4,})\s*(milhas|pts|pontos)/i.exec(text);
-      if (!milesMatch) continue;
-      const miles = parsePtBrInteger(milesMatch[1]);
-      if (!miles) continue;
-      const taxMatch = /R\$\s*([\d.,]+)/i.exec(text);
-      candidates.push({
-        program: "LATAM_PASS",
-        airline: "LATAM",
+    for (const text of cards.slice(0, 30)) {
+      const parsed = parseLatamOfferCardText(text, {
         cabin: req.cabin,
         direction: "OUTBOUND",
         travelDate: req.outboundDate,
-        miles,
-        taxesBrl: taxMatch ? parsePtBrDecimal(taxMatch[1]) : null,
-        sourceMode: "OFFICIAL_DOM",
       });
+      if (parsed) candidates.push(parsed);
     }
     return candidates;
   }

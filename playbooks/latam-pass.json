@@ -1,11 +1,11 @@
 {
   "program": "LATAM_PASS",
-  "version": 1,
+  "version": 2,
   "baseUrl": "https://www.latamairlines.com/br/pt",
-  "directSearchUrlTemplate": "https://www.latamairlines.com/br/pt/oferta-voos?origin={{origin}}&destination={{destination}}&outbound={{outboundDate}}T15:00:00.000Z&inbound={{inboundDate}}T15:00:00.000Z&adt={{adults}}&chd={{children}}&inf={{infants}}&trip=RT&cabin={{latamCabin}}&redemption=true&sort=RECOMMENDED",
+  "directSearchUrlTemplate": "https://www.latamairlines.com/br/pt/oferta-voos?origin={{origin}}&destination={{destination}}&outbound={{outboundDate}}T15:00:00.000Z&inbound=null&adt={{adults}}&chd={{children}}&inf={{infants}}&trip=OW&cabin={{latamCabin}}&redemption=true&sort=RECOMMENDED",
   "requiresAuth": true,
   "supportsDirectUrl": true,
-  "opensResultsInPopup": true,
+  "opensResultsInPopup": false,
   "preconditions": [
     {
       "id": "accept-cookies",
@@ -152,6 +152,7 @@
   ],
   "guards": {
     "authUrlIncludes": ["auth.latamairlines.com", "/login"],
+    "errorTextIncludes": ["Application error: a client-side exception"],
     "antiBotTextIncludes": ["Access Denied", "captcha", "Verify you are human"]
   }
 }

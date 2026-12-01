@@ -24,6 +24,46 @@ export function parsePtBrDecimal(raw: string): number | null {
   return Number.isFinite(val) ? val : null;
 }
 
+export function parseLatamOfferCardText(
+  text: string,
+  meta: { cabin: CabinClass; direction: LegDirection; travelDate: string },
+): FareCandidate | null {
+  const milesMatch = /([\d.]+)\s*milhas/i.exec(text);
+  if (!milesMatch) return null;
+  const miles = parsePtBrInteger(milesMatch[1]);
+  if (!miles || miles < 100) return null;
+
+  const brlMatch = /\+\s*BRL\s*([\d.,]+)/i.exec(text);
+  const rsMatch = /R\$\s*([\d.,]+)/i.exec(text);
+  const taxesBrl = brlMatch
+    ? parsePtBrDecimal(brlMatch[1])
+    : rsMatch
+      ? parsePtBrDecimal(rsMatch[1])
+      : null;
+
+  const stopsMatch = /(\d+)\s*parada/i.exec(text);
+  const stops = /\bDireto\b/i.test(text)
+    ? 0
+    : stopsMatch
+      ? Number.parseInt(stopsMatch[1], 10)
+      : null;
+
+  const operatorMatch = /Operado pela\s+([^\n]+)/i.exec(text);
+  const airline = operatorMatch?.[1]?.trim() || "LATAM";
+
+  return {
+    program: "LATAM_PASS",
+    airline: airline.includes("LATAM") ? "LATAM" : airline,
+    cabin: meta.cabin,
+    direction: meta.direction,
+    travelDate: meta.travelDate,
+    miles,
+    taxesBrl,
+    stops,
+    sourceMode: "OFFICIAL_DOM_OW",
+  };
+}
+
 export function buildScanTemplateVars(req: ScanRequest): Record<string, string | number> {
   return {
     origin: req.originIata,
