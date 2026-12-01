@@ -17,6 +17,8 @@ describe("dashboard helpers", () => {
     expect(html).toContain("/oferta-voos");
     expect(html).toContain("/history/:routeId");
     expect(html).toContain("id=\"routeOffersBody\"");
+    expect(html).toContain("id=\"offerFilterPills\"");
+    expect(html).toContain("COLLECTED_FIRST");
     expect(html).toContain("formatMultilineHtml");
     expect(html).toContain("id=\"previewModal\"");
     expect(html).toContain("copyWhatsappText()");

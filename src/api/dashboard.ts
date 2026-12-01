@@ -251,7 +251,12 @@ export async function getDashboardSummary() {
   const [routes, programs, deals, routine, recent7dRows, ...regionBestRows] = await Promise.all([
     prisma.monitoredRoute.findMany({
       where: { active: true },
-      orderBy: [{ priority: "asc" }, { region: "asc" }, { destinationCity: "asc" }],
+      orderBy: [
+        { lastScannedAt: { sort: "desc", nulls: "last" } },
+        { priority: "asc" },
+        { region: "asc" },
+        { destinationCity: "asc" },
+      ],
     }),
     prisma.programConfig.findMany({
       where: { program: { not: "ECONOMILHA" } },
@@ -299,15 +304,15 @@ export async function getDashboardSummary() {
   const routeOffers = [...aggregatedOffers.values()]
     .map(({ summary, sample }) => buildSnapshotView(sample, milheiroByProgram, summary))
     .sort((a, b) => {
-      const aTotalDates = a.outboundDatesCount + a.inboundDatesCount;
-      const bTotalDates = b.outboundDatesCount + b.inboundDatesCount;
       if (a.isRoundTripComplete !== b.isRoundTripComplete) {
         return a.isRoundTripComplete ? -1 : 1;
       }
+      const aTotalDates = a.outboundDatesCount + a.inboundDatesCount;
+      const bTotalDates = b.outboundDatesCount + b.inboundDatesCount;
       if (bTotalDates !== aTotalDates) return bTotalDates - aTotalDates;
       return a.totalRoundBrl - b.totalRoundBrl;
     })
-    .slice(0, 30);
+    .slice(0, 120);
 
   return {
     generatedAt: new Date().toISOString(),
@@ -639,8 +644,23 @@ export function renderDashboardHtml(): string {
 
     <div class="section">
       <div class="section-head">
-        <h2>Ofertas Multi-Datas por Rota (Ida e Volta)</h2>
-        <span class="sub">Meses e faixas promocionais consolidadas por rota e programa — clique para abrir o modelo WhatsApp</span>
+        <div>
+          <h2>Ofertas Multi-Datas por Rota (Ida e Volta)</h2>
+          <div class="sub">Rotas completas e com mais datas aparecem primeiro — clique em uma linha para abrir o modelo WhatsApp</div>
+        </div>
+        <div class="pills" id="offerFilterPills"></div>
+      </div>
+      <div class="actions" style="margin-bottom:10px">
+        <select id="offerRegionFilter" onchange="setOfferRegion(this.value)">
+          <option value="ALL">Todas as regioes</option>
+          <option value="NORTE">Norte</option>
+          <option value="NORDESTE">Nordeste</option>
+          <option value="CENTRO_OESTE">Centro-Oeste</option>
+          <option value="SUDESTE">Sudeste</option>
+          <option value="SUL">Sul</option>
+          <option value="INTERNACIONAL">Internacional</option>
+        </select>
+        <input id="offerSearchInput" type="search" placeholder="Filtrar rota ou cidade (ex: VIX, EZE, Lima)..." oninput="setOfferSearch(this.value)" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;min-width:260px" />
       </div>
       <div style="overflow-x:auto">
         <table>
@@ -811,6 +831,9 @@ export function renderDashboardHtml(): string {
     let summaryData = null;
     let pageData = null;
     let selectedRegion = 'ALL';
+    let offerFilterMode = 'COLLECTED_FIRST';
+    let offerRegionFilter = 'ALL';
+    let offerSearchQuery = '';
     let currentPage = 1;
     let pageSize = 20;
     let activeWhatsappText = '';
@@ -909,23 +932,7 @@ export function renderDashboardHtml(): string {
         '</div>';
       }).join('');
 
-      const offers = d.routeOffers || [];
-      document.getElementById('routeOffersBody').innerHTML = offers.length
-        ? offers.map((o, idx) => {
-            const key = 'offer:' + idx;
-            itemStore.set(key, o);
-            const inMilesStr = o.inboundMiles ? fmtMiles(o.inboundMiles) : fmtMiles(o.outboundMiles) + ' (est.)';
-            return '<tr class="flight-row" onclick="openPreviewByKey(\\'' + key + '\\')">' +
-              '<td><span class="badge">' + esc(REGION_LABELS[o.region] || o.region) + '</span></td>' +
-              '<td class="mono">' + esc(o.route) + ' <span class="sub">(' + esc(o.destinationCity) + ')</span></td>' +
-              '<td>' + esc(o.programLabel) + '</td>' +
-              '<td><strong>' + fmtMiles(o.outboundMiles) + '</strong> / ' + esc(inMilesStr) + '</td>' +
-              '<td class="mono" style="font-size:12px;white-space:pre-line">' + esc(o.outboundDatesText) + '</td>' +
-              '<td class="mono" style="font-size:12px;white-space:pre-line">' + esc(o.inboundDatesText) + '</td>' +
-              '<td><strong>' + fmtBrl(o.totalRoundBrl) + '</strong> <span class="sub">+ txs</span></td>' +
-            '</tr>';
-          }).join('')
-        : '<tr><td colspan="7" class="empty">Nenhuma oferta consolidada disponivel ainda.</td></tr>';
+      renderRouteOffers();
 
       document.getElementById('programsBody').innerHTML = d.programs.map(p => {
         const badge = p.circuitOpenUntil
@@ -940,6 +947,77 @@ export function renderDashboardHtml(): string {
           '<td class="sub">' + esc(p.lastError || '-') + '</td>' +
         '</tr>';
       }).join('');
+    }
+
+    function setOfferFilter(mode) {
+      offerFilterMode = mode;
+      renderRouteOffers();
+    }
+
+    function setOfferRegion(reg) {
+      offerRegionFilter = reg || 'ALL';
+      renderRouteOffers();
+    }
+
+    function setOfferSearch(q) {
+      offerSearchQuery = (q || '').trim().toLowerCase();
+      renderRouteOffers();
+    }
+
+    function renderRouteOffers() {
+      const modes = [
+        { id: 'COLLECTED_FIRST', label: 'Ja coletadas (completas na frente)' },
+        { id: 'COMPLETE_ONLY', label: 'Ida + Volta completas' },
+        { id: 'MULTI_DATE', label: 'Varias datas (>= 3)' },
+      ];
+      document.getElementById('offerFilterPills').innerHTML = modes.map(m =>
+        '<button class="pill ' + (offerFilterMode === m.id ? 'active' : '') + '" onclick="setOfferFilter(\\'' + m.id + '\\')">' +
+          esc(m.label) +
+        '</button>'
+      ).join('');
+
+      if (!summaryData) return;
+      const allOffers = (summaryData.routeOffers || []).slice();
+      allOffers.sort((a, b) => {
+        if (a.isRoundTripComplete !== b.isRoundTripComplete) return a.isRoundTripComplete ? -1 : 1;
+        const aTotal = (a.outboundDatesCount || 0) + (a.inboundDatesCount || 0);
+        const bTotal = (b.outboundDatesCount || 0) + (b.inboundDatesCount || 0);
+        if (bTotal !== aTotal) return bTotal - aTotal;
+        return Number(a.totalRoundBrl || 0) - Number(b.totalRoundBrl || 0);
+      });
+
+      const filtered = allOffers.filter(o => {
+        if (offerRegionFilter !== 'ALL' && o.region !== offerRegionFilter) return false;
+        if (offerFilterMode === 'COMPLETE_ONLY' && !o.isRoundTripComplete) return false;
+        const totalDays = (o.outboundDatesCount || 0) + (o.inboundDatesCount || 0);
+        if (offerFilterMode === 'MULTI_DATE' && totalDays < 3) return false;
+        if (offerSearchQuery) {
+          const hay = (o.route + ' ' + o.originCity + ' ' + o.destinationCity + ' ' + o.programLabel).toLowerCase();
+          if (!hay.includes(offerSearchQuery)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('routeOffersBody').innerHTML = filtered.length
+        ? filtered.map((o, idx) => {
+            const key = 'offer:' + idx;
+            itemStore.set(key, o);
+            const inMilesStr = o.inboundMiles ? fmtMiles(o.inboundMiles) : fmtMiles(o.outboundMiles) + ' (est.)';
+            const outBadge = '<span class="badge ok" style="margin-bottom:4px">' + esc(o.outboundDatesCount || 0) + 'd ida</span><br>';
+            const inBadge = o.inboundDatesCount > 0
+              ? '<span class="badge ok" style="margin-bottom:4px">' + esc(o.inboundDatesCount) + 'd volta</span><br>'
+              : '<span class="badge warn" style="margin-bottom:4px">sem volta</span><br>';
+            return '<tr class="flight-row" onclick="openPreviewByKey(\\'' + key + '\\')">' +
+              '<td><span class="badge">' + esc(REGION_LABELS[o.region] || o.region) + '</span></td>' +
+              '<td class="mono">' + esc(o.route) + ' <span class="sub">(' + esc(o.destinationCity) + ')</span></td>' +
+              '<td>' + esc(o.programLabel) + '</td>' +
+              '<td><strong>' + fmtMiles(o.outboundMiles) + '</strong> / ' + esc(inMilesStr) + '</td>' +
+              '<td class="mono" style="font-size:12px;white-space:pre-line">' + outBadge + esc(o.outboundDatesText) + '</td>' +
+              '<td class="mono" style="font-size:12px;white-space:pre-line">' + inBadge + esc(o.inboundDatesText) + '</td>' +
+              '<td><strong>' + fmtBrl(o.totalRoundBrl) + '</strong> <span class="sub">+ txs</span></td>' +
+            '</tr>';
+          }).join('')
+        : '<tr><td colspan="7" class="empty">Nenhuma oferta encontrada para este filtro.</td></tr>';
     }
 
     function renderSnapshots() {
