@@ -138,7 +138,7 @@ export async function getDashboardSummary() {
   const since24h = new Date(Date.now() - 24 * 3_600_000);
   const allRegions = Object.values(BrazilRegion);
 
-  const [routes, programs, deals, drifts, routine, ...regionBestRows] = await Promise.all([
+  const [routes, programs, deals, routine, ...regionBestRows] = await Promise.all([
     prisma.monitoredRoute.findMany({
       where: { active: true },
       orderBy: [{ priority: "asc" }, { region: "asc" }, { destinationCity: "asc" }],
@@ -152,12 +152,7 @@ export async function getDashboardSummary() {
       orderBy: { createdAt: "desc" },
       take: 30,
     }),
-    prisma.selectorDriftEvent.findMany({
-      where: { createdAt: { gte: since24h } },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-    }),
-    verifyAndHealRoutine({ live: false }),
+    verifyAndHealRoutine({ live: false, readOnly: true }),
     ...allRegions.map((region) =>
       prisma.fareSnapshot.findFirst({
         where: {
@@ -191,7 +186,7 @@ export async function getDashboardSummary() {
       failureCount: p.failureCount,
       circuitOpenUntil: p.circuitOpenUntil,
       lastSuccessAt: p.lastSuccessAt,
-      lastError: p.lastError,
+      lastError: p.lastError ? p.lastError.split("\n")[0].slice(0, 140) : null,
     })),
     routes: routes.map((r) => ({
       id: r.id,
@@ -206,7 +201,6 @@ export async function getDashboardSummary() {
       lastScannedAt: r.lastScannedAt,
     })),
     deals,
-    drifts,
   };
 }
 
@@ -436,6 +430,39 @@ export function renderDashboardHtml(): string {
       display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; padding-top: 10px;
       border-top: 1px solid #202c33;
     }
+    .docs-note {
+      background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--ok);
+      border-radius: 10px; padding: 12px 15px; margin-bottom: 14px; font-size: 13px; color: var(--text);
+    }
+    .docs-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px;
+    }
+    .doc-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .doc-title-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .method-get {
+      display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;
+      background: rgba(34, 197, 94, 0.14); color: var(--ok); border: 1px solid rgba(34, 197, 94, 0.35);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .doc-endpoint {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--accent);
+      word-break: break-all;
+    }
+    .doc-when { font-size: 13px; color: var(--text); }
+    .doc-params { font-size: 12px; color: var(--muted); }
+    pre.code-block {
+      margin: 0; padding: 10px 12px; border-radius: 8px; background: #070c18;
+      border: 1px solid var(--border); color: #cbd5e1; font-size: 12px; line-height: 1.45;
+      overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .copy-mini {
+      padding: 4px 9px; font-size: 11px; border-radius: 6px;
+    }
   </style>
 </head>
 <body>
@@ -447,7 +474,7 @@ export function renderDashboardHtml(): string {
       </div>
       <div class="actions">
         <button id="btnRefresh" onclick="refreshAll()">Atualizar painel</button>
-        <button id="btnVerify" class="primary" onclick="runVerify()">Verificar rotina (Auto-Cura)</button>
+        <button id="btnVerify" class="primary" onclick="runVerify()">Verificar status da rotina</button>
       </div>
     </header>
 
@@ -507,6 +534,79 @@ export function renderDashboardHtml(): string {
           </thead>
           <tbody id="programsBody"></tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="section" id="apiDocs">
+      <div class="section-head">
+        <h2>Documentacao da API Publica (GET — Somente Leitura)</h2>
+        <span class="sub">Base URL: <code class="mono">https://milhas.hubagy.com</code></span>
+      </div>
+
+      <div class="docs-note">
+        <strong>Politica de uso e protecao do servidor:</strong> todas as rotas <code class="mono">GET</code> abaixo sao publicas para leitura das tarifas com limite de <strong>60 requisicoes/minuto por IP</strong> (HTTP <code class="mono">429</code> se exceder) e paginacao maxima de 50 itens por chamada. Todas as rotas de escrita, disparos manuais (<code class="mono">POST</code>/<code class="mono">PATCH</code>), diagnosticos internos e triggers de navegador ao vivo exigem autenticacao administrativa (<code class="mono">401 Unauthorized</code> externamente).
+      </div>
+
+      <div class="docs-grid">
+        <div class="doc-card">
+          <div class="doc-title-row">
+            <span><span class="method-get">GET</span> <span class="doc-endpoint">/dashboard/snapshots</span></span>
+            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/dashboard/snapshots?region=ALL&amp;page=1&amp;pageSize=20&quot;')">Copiar curl</button>
+          </div>
+          <div class="doc-when"><strong>Quando usar:</strong> listar as tarifas coletadas com paginacao leve, filtro por regiao, estimativa em reais pelo milheiro e texto pronto de disparo.</div>
+          <div class="doc-params">Query: <code class="mono">region</code> (ALL, NORTE, NORDESTE, CENTRO_OESTE, SUDESTE, SUL, INTERNACIONAL), <code class="mono">page</code> (&gt;=1), <code class="mono">pageSize</code> (5 a 50).</div>
+          <pre class="code-block">curl -s "https://milhas.hubagy.com/dashboard/snapshots?region=SUDESTE&amp;page=1&amp;pageSize=20"</pre>
+        </div>
+
+        <div class="doc-card">
+          <div class="doc-title-row">
+            <span><span class="method-get">GET</span> <span class="doc-endpoint">/dashboard/summary</span></span>
+            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/dashboard/summary&quot;')">Copiar curl</button>
+          </div>
+          <div class="doc-when"><strong>Quando usar:</strong> montar uma visao resumida (menor tarifa das ultimas 24h por regiao + rotas ativas + programas) em uma unica requisicao.</div>
+          <div class="doc-params">Sem parametros obrigatorios. Recomendado atualizar a cada 2–5 minutos (cache/polling leve).</div>
+          <pre class="code-block">curl -s "https://milhas.hubagy.com/dashboard/summary"</pre>
+        </div>
+
+        <div class="doc-card">
+          <div class="doc-title-row">
+            <span><span class="method-get">GET</span> <span class="doc-endpoint">/oferta-voos</span></span>
+            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/oferta-voos?origin=GRU&amp;destination=SSA&amp;limit=20&quot;')">Copiar curl</button>
+          </div>
+          <div class="doc-when"><strong>Quando usar:</strong> consumir diretamente os ultimos voos coletados do LATAM Pass (<code class="mono">oferta-voos</code>), podendo filtrar por aeroporto IATA.</div>
+          <div class="doc-params">Query opcional: <code class="mono">origin</code> (ex: GRU), <code class="mono">destination</code> (ex: SSA), <code class="mono">limit</code> (1 a 100).</div>
+          <pre class="code-block">curl -s "https://milhas.hubagy.com/oferta-voos?origin=CGH&amp;destination=RAO&amp;limit=20"</pre>
+        </div>
+
+        <div class="doc-card">
+          <div class="doc-title-row">
+            <span><span class="method-get">GET</span> <span class="doc-endpoint">/routes</span></span>
+            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/routes?active=true&amp;region=SUDESTE&quot;')">Copiar curl</button>
+          </div>
+          <div class="doc-when"><strong>Quando usar:</strong> obter o catalogo de rotas monitoradas e os respectivos <code class="mono">id</code> (<code class="mono">routeId</code>), metas de milhas e data da ultima coleta.</div>
+          <div class="doc-params">Query opcional: <code class="mono">active=true|false</code>, <code class="mono">region</code>.</div>
+          <pre class="code-block">curl -s "https://milhas.hubagy.com/routes?active=true&amp;region=NORDESTE"</pre>
+        </div>
+
+        <div class="doc-card">
+          <div class="doc-title-row">
+            <span><span class="method-get">GET</span> <span class="doc-endpoint">/history/:routeId</span></span>
+            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/history/ROUTE_ID?program=LATAM_PASS&amp;limit=50&quot;')">Copiar curl</button>
+          </div>
+          <div class="doc-when"><strong>Quando usar:</strong> consultar a serie historica de precos de uma rota especifica ordenando por data do voo (use o <code class="mono">id</code> retornado em <code class="mono">/routes</code>).</div>
+          <div class="doc-params">Query opcional: <code class="mono">program</code> (LATAM_PASS, SMILES, TUDOAZUL), <code class="mono">limit</code> (1 a 200).</div>
+          <pre class="code-block">curl -s "https://milhas.hubagy.com/history/ROUTE_ID?program=LATAM_PASS&amp;limit=50"</pre>
+        </div>
+
+        <div class="doc-card">
+          <div class="doc-title-row">
+            <span><span class="method-get">GET</span> <span class="doc-endpoint">/deals</span> &amp; <span class="doc-endpoint">/programs</span> &amp; <span class="doc-endpoint">/verify/routine</span></span>
+            <button class="copy-mini" onclick="copySnippet(this, 'curl -s &quot;https://milhas.hubagy.com/deals?status=QUEUED&amp;limit=20&quot;')">Copiar curl</button>
+          </div>
+          <div class="doc-when"><strong>Quando usar:</strong> consultar alertas de ofertas abaixo da meta (<code class="mono">/deals</code>), milheiros configurados (<code class="mono">/programs</code>) e saude somente-leitura (<code class="mono">/verify/routine</code> e <code class="mono">/health</code>).</div>
+          <div class="doc-params">Em <code class="mono">/deals</code>: <code class="mono">status=QUEUED|SENT|SKIPPED_COOLDOWN|FAILED</code>, <code class="mono">limit</code> (1 a 50).</div>
+          <pre class="code-block">curl -s "https://milhas.hubagy.com/programs" &amp;&amp; curl -s "https://milhas.hubagy.com/verify/routine"</pre>
+        </div>
       </div>
     </div>
   </div>
@@ -807,17 +907,25 @@ export function renderDashboardHtml(): string {
       }
     }
 
+    async function copySnippet(btn, text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        const orig = btn.textContent;
+        btn.textContent = 'Copiado!';
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      } catch {
+        btn.textContent = 'Erro ao copiar';
+      }
+    }
+
     async function runVerify() {
       const btn = document.getElementById('btnVerify');
       const status = document.getElementById('actionStatus');
       btn.disabled = true;
-      status.textContent = 'Executando verificacao da rotina e auto-cura...';
+      status.textContent = 'Consultando saude da rotina...';
       try {
-        const res = await fetch('/verify/routine', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ live: false })
-        });
+        const res = await fetch('/verify/routine');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         status.textContent = 'Verificacao concluida: status=' + data.status + ' | rotasAtivas=' + data.activeRoutesCount + ' | driftsAbertos=' + data.unresolvedDriftsCount;
         await refreshAll();

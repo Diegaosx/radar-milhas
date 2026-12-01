@@ -25,6 +25,7 @@ const envSchema = z.object({
   WHATSAPP_WEBHOOK_TOKEN: z.string().optional().default(""),
   EMIT_LINK_URL: z.string().default("emitir.centraldevoos.com"),
   SUPPORT_NOTE: z.string().default("Consulte nosso suporte para saber"),
+  RADAR_ADMIN_TOKEN: z.string().optional().default(""),
 });
 
 export const env = envSchema.parse(process.env);

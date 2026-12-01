@@ -7,12 +7,15 @@ describe("dashboard helpers", () => {
     expect(resolveDestinationImageUrl("ZZZ_NONEXISTENT")).toBeNull();
   });
 
-  it("renders pagination controls, KPI tooltips and WhatsApp preview modal markup", () => {
+  it("renders pagination controls, KPI tooltips, API docs and WhatsApp preview modal markup", () => {
     const html = renderDashboardHtml();
     expect(html).toContain("/dashboard/snapshots");
     expect(html).toContain("id=\"pagerBar\"");
     expect(html).toContain("kpi-tip");
     expect(html).toContain("Drift acontece quando");
+    expect(html).toContain("id=\"apiDocs\"");
+    expect(html).toContain("/oferta-voos");
+    expect(html).toContain("/history/:routeId");
     expect(html).toContain("id=\"previewModal\"");
     expect(html).toContain("copyWhatsappText()");
   });

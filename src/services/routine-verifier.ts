@@ -231,6 +231,7 @@ export async function collectOfertaVoos(input?: {
 export async function verifyAndHealRoutine(options?: {
   live?: boolean;
   program?: ProgramCode;
+  readOnly?: boolean;
 }) {
   const now = new Date();
   await prisma.$queryRaw`SELECT 1`;
@@ -281,12 +282,14 @@ export async function verifyAndHealRoutine(options?: {
   const repairsApplied: string[] = [];
 
   // 1. Auto-reset expired circuit breakers so the scheduler resumes automatically
-  for (const prog of assessment.expiredCircuitsToReset) {
-    await prisma.programConfig.update({
-      where: { program: prog },
-      data: { circuitOpenUntil: null, failureCount: 0, lastError: null },
-    });
-    repairsApplied.push(`Circuit breaker expirado reaberto automaticamente para ${prog}`);
+  if (!options?.readOnly) {
+    for (const prog of assessment.expiredCircuitsToReset) {
+      await prisma.programConfig.update({
+        where: { program: prog },
+        data: { circuitOpenUntil: null, failureCount: 0, lastError: null },
+      });
+      repairsApplied.push(`Circuit breaker expirado reaberto automaticamente para ${prog}`);
+    }
   }
 
   // 2. Optional live canary probe (also invokes PlaybookRunner self-healing if DOM changed)
@@ -299,7 +302,7 @@ export async function verifyAndHealRoutine(options?: {
     message?: string;
   }> = [];
 
-  if (options?.live && routes.length > 0) {
+  if (!options?.readOnly && options?.live && routes.length > 0) {
     const sampleRoute = routes[0];
     const out = addDaysIso(now.toISOString().slice(0, 10), 21);
     const back = addDaysIso(out, 6);
@@ -350,8 +353,10 @@ export async function verifyAndHealRoutine(options?: {
     }
   }
 
-  // 3. Re-run deal detector if snapshots exist and no queue errors occurred
-  const detectSummary = await detectAndQueueDeals();
+  // 3. Re-run deal detector only in mutable mode (avoid DB writes on public GET)
+  const detectSummary = options?.readOnly
+    ? { evaluated: 0, queued: 0, skippedCooldown: 0 }
+    : await detectAndQueueDeals();
 
   const liveFailures = liveChecks.filter((c) => !c.ok);
   const finalStatus =

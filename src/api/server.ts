@@ -2,7 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { BrazilRegion, CabinClass, ProgramCode } from "@prisma/client";
 import Fastify from "fastify";
-import { z } from "zod";
+import { z, ZodError } from "zod";
+import { env } from "../config/env.js";
 import { prisma } from "../db/prisma.js";
 import { detectAndQueueDeals } from "../services/deal-detector.js";
 import { publishNextQueuedAlert } from "../services/publisher.js";
@@ -13,6 +14,11 @@ import {
   getPaginatedSnapshots,
   renderDashboardHtml,
 } from "./dashboard.js";
+import {
+  authorizeAdminRequest,
+  extractClientIp,
+  SlidingWindowRateLimiter,
+} from "./security.js";
 
 const createRouteSchema = z.object({
   originIata: z.string().length(3).transform((s) => s.toUpperCase()),
@@ -36,8 +42,85 @@ const patchProgramSchema = z.object({
   resetCircuit: z.boolean().optional(),
 });
 
+const PUBLIC_GET_PATHS = new Set([
+  "/",
+  "/health",
+  "/programs",
+  "/routes",
+  "/deals",
+  "/oferta-voos",
+  "/verify/routine",
+  "/dashboard/summary",
+  "/dashboard/snapshots",
+]);
+
+function isPublicReadPath(urlPath: string): boolean {
+  const clean = urlPath.split("?")[0] ?? "/";
+  if (PUBLIC_GET_PATHS.has(clean)) return true;
+  if (clean.startsWith("/history/")) return true;
+  if (clean.startsWith("/assets/destinations/")) return true;
+  return false;
+}
+
 export function buildServer() {
-  const app = Fastify({ logger: true });
+  const app = Fastify({ logger: true, bodyLimit: 262_144 });
+  const rateLimiter = new SlidingWindowRateLimiter();
+
+  app.addHook("onRequest", async (request, reply) => {
+    const cleanPath = (request.url.split("?")[0] ?? "/").trim();
+    const isAdmin = authorizeAdminRequest(
+      request.headers,
+      request.raw.socket?.remoteAddress,
+      env.RADAR_ADMIN_TOKEN,
+    );
+
+    if (!isAdmin) {
+      const clientIp = extractClientIp(request.headers, request.raw.socket?.remoteAddress);
+      const isLightweightAsset =
+        cleanPath === "/" ||
+        cleanPath === "/health" ||
+        cleanPath.startsWith("/assets/");
+      const limit = isLightweightAsset ? 120 : 60;
+      const rl = rateLimiter.check(`${isLightweightAsset ? "ui" : "api"}:${clientIp}`, limit, 60_000);
+
+      reply.header("X-RateLimit-Limit", String(limit));
+      reply.header("X-RateLimit-Remaining", String(rl.remaining));
+
+      if (!rl.allowed) {
+        return reply
+          .header("Retry-After", String(rl.retryAfterSec))
+          .code(429)
+          .send({
+            error: "Limite de requisicoes atingido. Aguarde alguns segundos e tente novamente.",
+          });
+      }
+    }
+
+    const isReadMethod = request.method === "GET" || request.method === "HEAD";
+    if (!isReadMethod || !isPublicReadPath(cleanPath)) {
+      if (!isAdmin) {
+        return reply.code(401).send({
+          error: "Acesso restrito. Esta rota exige autenticacao administrativa.",
+        });
+      }
+    }
+  });
+
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    return payload;
+  });
+
+  app.setErrorHandler((err, _request, reply) => {
+    if (err instanceof ZodError) {
+      return reply.code(400).send({ error: "Parametros invalidos na requisicao." });
+    }
+    app.log.error(err);
+    return reply.code(500).send({ error: "Erro interno ao processar requisicao." });
+  });
 
   app.get("/", async (_request, reply) => {
     return reply.type("text/html; charset=utf-8").send(renderDashboardHtml());
@@ -56,7 +139,7 @@ export function buildServer() {
     return getPaginatedSnapshots({
       region: query.region,
       page: query.page ? Number(query.page) : 1,
-      pageSize: query.pageSize ? Number(query.pageSize) : 20,
+      pageSize: Math.min(50, Math.max(5, query.pageSize ? Number(query.pageSize) : 20)),
     });
   });
 
@@ -88,6 +171,17 @@ export function buildServer() {
   app.get("/programs", async () => {
     return prisma.programConfig.findMany({
       where: { program: { not: "ECONOMILHA" } },
+      select: {
+        program: true,
+        displayName: true,
+        airlineName: true,
+        milheiroBrl: true,
+        enabled: true,
+        requiresAuth: true,
+        failureCount: true,
+        circuitOpenUntil: true,
+        lastSuccessAt: true,
+      },
       orderBy: { program: "asc" },
     });
   });
@@ -110,11 +204,14 @@ export function buildServer() {
     });
   });
 
-  app.get("/routes", async (request) => {
-    const query = request.query as { region?: BrazilRegion; active?: string };
+  app.get("/routes", async (request, reply) => {
+    const query = (request.query ?? {}) as { region?: string; active?: string };
+    if (query.region && !Object.values(BrazilRegion).includes(query.region as BrazilRegion)) {
+      return reply.code(400).send({ error: "Regiao invalida" });
+    }
     return prisma.monitoredRoute.findMany({
       where: {
-        ...(query.region ? { region: query.region } : {}),
+        ...(query.region ? { region: query.region as BrazilRegion } : {}),
         ...(query.active !== undefined ? { active: query.active === "true" } : {}),
       },
       orderBy: [{ priority: "asc" }, { region: "asc" }, { destinationCity: "asc" }],
@@ -137,26 +234,56 @@ export function buildServer() {
     return reply.code(201).send(created);
   });
 
-  app.get("/history/:routeId", async (request) => {
+  app.get("/history/:routeId", async (request, reply) => {
     const { routeId } = request.params as { routeId: string };
-    const { program } = request.query as { program?: ProgramCode };
+    if (!/^[a-z0-9_-]{4,40}$/i.test(routeId)) {
+      return reply.code(400).send({ error: "Identificador de rota invalido" });
+    }
+    const query = (request.query ?? {}) as { program?: string; limit?: string };
+    if (query.program && !Object.values(ProgramCode).includes(query.program as ProgramCode)) {
+      return reply.code(400).send({ error: "Programa invalido" });
+    }
+    const take = Math.min(200, Math.max(1, Number(query.limit) || 100));
     return prisma.fareSnapshot.findMany({
       where: {
         routeId,
-        ...(program ? { program } : {}),
+        ...(query.program ? { program: query.program as ProgramCode } : {}),
+      },
+      select: {
+        id: true,
+        routeId: true,
+        program: true,
+        airline: true,
+        cabin: true,
+        direction: true,
+        travelDate: true,
+        miles: true,
+        taxesBrl: true,
+        stops: true,
+        seatsAvailable: true,
+        flightCode: true,
+        sourceMode: true,
+        scrapedAt: true,
       },
       orderBy: [{ travelDate: "asc" }, { scrapedAt: "desc" }],
-      take: 500,
+      take,
     });
   });
 
-  app.get("/deals", async (request) => {
-    const { status } = request.query as { status?: "QUEUED" | "SENT" | "SKIPPED_COOLDOWN" | "FAILED" };
+  app.get("/deals", async (request, reply) => {
+    const query = (request.query ?? {}) as { status?: string; limit?: string };
+    const allowedStatuses = new Set(["QUEUED", "SENT", "SKIPPED_COOLDOWN", "FAILED"]);
+    if (query.status && !allowedStatuses.has(query.status)) {
+      return reply.code(400).send({ error: "Status invalido" });
+    }
+    const take = Math.min(50, Math.max(1, Number(query.limit) || 30));
     return prisma.dealAlert.findMany({
-      where: status ? { status } : undefined,
+      where: query.status
+        ? { status: query.status as "QUEUED" | "SENT" | "SKIPPED_COOLDOWN" | "FAILED" }
+        : undefined,
       include: { route: true },
       orderBy: { createdAt: "desc" },
-      take: 100,
+      take,
     });
   });
 
@@ -179,24 +306,59 @@ export function buildServer() {
     });
   });
 
-  app.get("/oferta-voos", async () => {
-    const [snapshots, deals, routes] = await Promise.all([
+  app.get("/oferta-voos", async (request) => {
+    const query = (request.query ?? {}) as { limit?: string; origin?: string; destination?: string };
+    const take = Math.min(100, Math.max(1, Number(query.limit) || 50));
+    const routeFilter =
+      query.origin || query.destination
+        ? {
+            route: {
+              ...(query.origin ? { originIata: query.origin.toUpperCase() } : {}),
+              ...(query.destination ? { destinationIata: query.destination.toUpperCase() } : {}),
+            },
+          }
+        : {};
+
+    const [snapshots, deals, activeRoutesCount] = await Promise.all([
       prisma.fareSnapshot.findMany({
-        where: { program: "LATAM_PASS" },
-        include: { route: true },
+        where: { program: "LATAM_PASS", ...routeFilter },
+        select: {
+          id: true,
+          routeId: true,
+          program: true,
+          airline: true,
+          cabin: true,
+          direction: true,
+          travelDate: true,
+          miles: true,
+          taxesBrl: true,
+          stops: true,
+          seatsAvailable: true,
+          flightCode: true,
+          sourceMode: true,
+          scrapedAt: true,
+          route: {
+            select: {
+              id: true,
+              originIata: true,
+              originCity: true,
+              destinationIata: true,
+              destinationCity: true,
+              region: true,
+              cabin: true,
+            },
+          },
+        },
         orderBy: { scrapedAt: "desc" },
-        take: 100,
+        take,
       }),
       prisma.dealAlert.findMany({
         where: { program: "LATAM_PASS" },
         include: { route: true },
         orderBy: { createdAt: "desc" },
-        take: 30,
+        take: 25,
       }),
-      prisma.monitoredRoute.findMany({
-        where: { active: true },
-        orderBy: [{ priority: "asc" }, { lastScannedAt: "asc" }],
-      }),
+      prisma.monitoredRoute.count({ where: { active: true } }),
     ]);
 
     return {
@@ -204,7 +366,7 @@ export function buildServer() {
       program: "LATAM_PASS",
       snapshotsCount: snapshots.length,
       dealsCount: deals.length,
-      activeRoutesCount: routes.length,
+      activeRoutesCount,
       snapshots,
       deals,
     };
@@ -231,11 +393,22 @@ export function buildServer() {
     return collectOfertaVoos(body);
   });
 
-  app.get("/verify/routine", async (request) => {
+  app.get("/verify/routine", async (request, reply) => {
     const query = (request.query ?? {}) as { live?: string; program?: ProgramCode };
+    const isAdmin = authorizeAdminRequest(
+      request.headers,
+      request.raw.socket?.remoteAddress,
+      env.RADAR_ADMIN_TOKEN,
+    );
+    if (query.live === "true" && !isAdmin) {
+      return reply.code(401).send({
+        error: "Execucao ao vivo requer autenticacao administrativa.",
+      });
+    }
     return verifyAndHealRoutine({
-      live: query.live === "true",
+      live: isAdmin && query.live === "true",
       program: query.program,
+      readOnly: !isAdmin,
     });
   });
 
@@ -244,6 +417,7 @@ export function buildServer() {
     return verifyAndHealRoutine({
       live: Boolean(body.live),
       program: body.program,
+      readOnly: false,
     });
   });
 
