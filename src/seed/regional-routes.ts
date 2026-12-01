@@ -47,89 +47,205 @@ export interface StarterRouteSeed {
   maxTargetInboundMiles?: number;
 }
 
-function domesticRoute(
-  originIata: string,
-  originCity: string,
-  destinationIata: string,
-  destinationCity: string,
-  region: BrazilRegion,
-  priority = 2,
-  maxTargetMiles = 20000,
-): StarterRouteSeed {
-  return {
-    originIata,
-    originCity,
-    destinationIata,
-    destinationCity,
-    destinationCountryFlag: "🇧🇷",
-    region,
-    cabin: "ECONOMICA",
-    priority,
-    scanIntervalHours: priority === 1 ? 4 : 6,
-    maxTargetOutboundMiles: maxTargetMiles,
-    maxTargetInboundMiles: maxTargetMiles,
-  };
+interface AirportMeta {
+  city: string;
+  region: BrazilRegion;
+  baseMaxMiles: number;
+}
+
+const AIRPORTS: Record<string, AirportMeta> = {
+  // Sudeste & interior SP
+  GRU: { city: "São Paulo", region: "SUDESTE", baseMaxMiles: 16000 },
+  CGH: { city: "São Paulo", region: "SUDESTE", baseMaxMiles: 15000 },
+  VCP: { city: "Campinas", region: "SUDESTE", baseMaxMiles: 15000 },
+  RAO: { city: "Ribeirão Preto", region: "SUDESTE", baseMaxMiles: 12000 },
+  SJP: { city: "São José do Rio Preto", region: "SUDESTE", baseMaxMiles: 13000 },
+  PPB: { city: "Presidente Prudente", region: "SUDESTE", baseMaxMiles: 14000 },
+  JTC: { city: "Bauru", region: "SUDESTE", baseMaxMiles: 13000 },
+  ARU: { city: "Araçatuba", region: "SUDESTE", baseMaxMiles: 14000 },
+  MII: { city: "Marília", region: "SUDESTE", baseMaxMiles: 13000 },
+  GIG: { city: "Rio de Janeiro", region: "SUDESTE", baseMaxMiles: 14000 },
+  SDU: { city: "Rio de Janeiro", region: "SUDESTE", baseMaxMiles: 14000 },
+  CNF: { city: "Belo Horizonte", region: "SUDESTE", baseMaxMiles: 14000 },
+  VIX: { city: "Vitória", region: "SUDESTE", baseMaxMiles: 15000 },
+  // Centro-Oeste
+  BSB: { city: "Brasília", region: "CENTRO_OESTE", baseMaxMiles: 16000 },
+  GYN: { city: "Goiânia", region: "CENTRO_OESTE", baseMaxMiles: 16000 },
+  CGB: { city: "Cuiabá", region: "CENTRO_OESTE", baseMaxMiles: 20000 },
+  CGR: { city: "Campo Grande", region: "CENTRO_OESTE", baseMaxMiles: 18000 },
+  // Sul
+  CWB: { city: "Curitiba", region: "SUL", baseMaxMiles: 14000 },
+  FLN: { city: "Florianópolis", region: "SUL", baseMaxMiles: 16000 },
+  POA: { city: "Porto Alegre", region: "SUL", baseMaxMiles: 18000 },
+  IGU: { city: "Foz do Iguaçu", region: "SUL", baseMaxMiles: 22000 },
+  // Nordeste
+  SSA: { city: "Salvador", region: "NORDESTE", baseMaxMiles: 25000 },
+  REC: { city: "Recife", region: "NORDESTE", baseMaxMiles: 25000 },
+  FOR: { city: "Fortaleza", region: "NORDESTE", baseMaxMiles: 25000 },
+  MCZ: { city: "Maceió", region: "NORDESTE", baseMaxMiles: 24000 },
+  NAT: { city: "Natal", region: "NORDESTE", baseMaxMiles: 25000 },
+  JPA: { city: "João Pessoa", region: "NORDESTE", baseMaxMiles: 25000 },
+  AJU: { city: "Aracaju", region: "NORDESTE", baseMaxMiles: 25000 },
+  SLZ: { city: "São Luís", region: "NORDESTE", baseMaxMiles: 26000 },
+  THE: { city: "Teresina", region: "NORDESTE", baseMaxMiles: 26000 },
+  // Norte
+  MAO: { city: "Manaus", region: "NORTE", baseMaxMiles: 28000 },
+  BEL: { city: "Belém", region: "NORTE", baseMaxMiles: 26000 },
+  PMW: { city: "Palmas", region: "NORTE", baseMaxMiles: 22000 },
+  PVH: { city: "Porto Velho", region: "NORTE", baseMaxMiles: 28000 },
+  RBR: { city: "Rio Branco", region: "NORTE", baseMaxMiles: 30000 },
+  MCP: { city: "Macapá", region: "NORTE", baseMaxMiles: 29000 },
+  BVB: { city: "Boa Vista", region: "NORTE", baseMaxMiles: 30000 },
+};
+
+const HUB_CONNECTIONS: Record<
+  string,
+  { priority1?: string[]; priority2?: string[]; priority3?: string[] }
+> = {
+  GRU: {
+    priority1: [
+      "SSA", "REC", "FOR", "NAT", "MCZ", "MAO", "FLN", "CWB", "POA", "BSB",
+      "GIG", "CNF", "RAO", "SJP", "PPB",
+    ],
+    priority2: [
+      "BEL", "PMW", "PVH", "AJU", "JPA", "SLZ", "THE", "IGU", "GYN", "CGB",
+      "CGR", "VIX", "SDU", "JTC", "ARU",
+    ],
+    priority3: ["RBR", "MCP", "BVB"],
+  },
+  CGH: {
+    priority1: ["SDU", "CNF", "BSB", "CWB", "POA", "FLN"],
+    priority2: ["GIG", "VIX", "GYN", "SSA", "REC", "FOR", "CGR", "CGB", "RAO", "SJP"],
+    priority3: ["IGU", "MCZ", "NAT"],
+  },
+  VCP: {
+    priority1: ["CNF", "CWB", "POA", "FLN", "BSB", "REC", "SSA", "FOR"],
+    priority2: [
+      "SDU", "GIG", "VIX", "GYN", "CGB", "CGR", "MCZ", "NAT", "JPA", "AJU",
+      "SLZ", "THE", "MAO", "BEL", "PMW", "RAO", "SJP", "PPB", "JTC", "ARU", "MII",
+    ],
+    priority3: ["IGU", "PVH"],
+  },
+  GIG: {
+    priority1: ["GRU", "BSB", "CNF", "SSA", "REC", "FOR", "FLN", "POA", "CWB", "IGU"],
+    priority2: ["VCP", "CGH", "VIX", "GYN", "CGB", "CGR", "MCZ", "NAT", "JPA", "AJU", "SLZ", "MAO", "BEL"],
+    priority3: ["THE", "PMW"],
+  },
+  SDU: {
+    priority1: ["CGH", "CNF", "BSB", "VIX", "CWB", "POA"],
+    priority2: ["GRU", "VCP", "FLN", "GYN", "SSA", "REC", "FOR"],
+  },
+  CNF: {
+    priority1: ["GRU", "CGH", "SDU", "GIG", "BSB", "SSA", "REC", "FOR"],
+    priority2: ["VCP", "VIX", "CWB", "FLN", "POA", "IGU", "GYN", "CGB", "CGR", "MCZ", "NAT", "JPA", "AJU", "SLZ", "MAO", "BEL", "PMW"],
+    priority3: ["THE"],
+  },
+  VIX: {
+    priority1: ["GRU", "CGH", "SDU", "CNF", "BSB"],
+    priority2: ["VCP", "GIG", "SSA", "REC", "FOR", "CWB", "FLN", "POA", "GYN"],
+  },
+  BSB: {
+    priority1: ["GRU", "CGH", "GIG", "SDU", "CNF", "SSA", "REC", "FOR", "MAO", "BEL"],
+    priority2: ["VCP", "VIX", "GYN", "CGB", "CGR", "CWB", "FLN", "POA", "MCZ", "NAT", "JPA", "AJU", "SLZ", "THE", "PMW", "PVH"],
+    priority3: ["IGU", "RBR", "MCP", "BVB"],
+  },
+  GYN: {
+    priority1: ["GRU", "CGH", "BSB", "CNF"],
+    priority2: ["VCP", "GIG", "SDU", "CGB", "CWB", "FLN", "POA", "SSA", "REC", "FOR", "MCZ", "NAT", "MAO", "BEL", "PMW"],
+  },
+  CGB: {
+    priority2: ["GRU", "CGH", "VCP", "GIG", "CNF", "BSB", "GYN", "CGR", "CWB", "POA", "PVH", "SSA", "REC"],
+  },
+  CGR: {
+    priority2: ["GRU", "CGH", "VCP", "GIG", "CNF", "BSB", "CWB", "POA", "SSA", "REC"],
+  },
+  CWB: {
+    priority1: ["GRU", "CGH", "VCP", "GIG", "SDU", "BSB", "POA", "FLN"],
+    priority2: ["CNF", "VIX", "IGU", "GYN", "CGB", "CGR", "SSA", "REC", "FOR", "MCZ", "NAT", "MAO"],
+  },
+  FLN: {
+    priority1: ["GRU", "CGH", "VCP", "GIG", "BSB", "CWB", "POA"],
+    priority2: ["SDU", "CNF", "SSA", "REC", "FOR", "GYN"],
+  },
+  POA: {
+    priority1: ["GRU", "CGH", "VCP", "GIG", "SDU", "BSB", "CWB", "FLN"],
+    priority2: ["CNF", "VIX", "SSA", "REC", "FOR", "MCZ", "NAT", "MAO"],
+  },
+  SSA: {
+    priority1: ["GRU", "CGH", "GIG", "CNF", "BSB", "REC", "FOR"],
+    priority2: ["VCP", "SDU", "VIX", "CWB", "FLN", "POA", "MCZ", "NAT", "JPA", "AJU", "SLZ", "THE", "MAO", "BEL"],
+  },
+  REC: {
+    priority1: ["GRU", "CGH", "VCP", "GIG", "CNF", "BSB", "SSA", "FOR"],
+    priority2: ["SDU", "VIX", "CWB", "POA", "FLN", "MCZ", "NAT", "JPA", "AJU", "SLZ", "THE", "MAO", "BEL", "PMW"],
+  },
+  FOR: {
+    priority1: ["GRU", "VCP", "GIG", "CNF", "BSB", "SSA", "REC"],
+    priority2: ["CGH", "MCZ", "NAT", "JPA", "SLZ", "THE", "MAO", "BEL", "CWB", "POA"],
+  },
+  NAT: {
+    priority2: ["GRU", "VCP", "GIG", "CNF", "BSB", "SSA", "REC", "FOR"],
+  },
+  MCZ: {
+    priority2: ["GRU", "VCP", "GIG", "CNF", "BSB", "SSA", "REC", "FOR"],
+  },
+  MAO: {
+    priority1: ["GRU", "BSB", "BEL"],
+    priority2: ["VCP", "GIG", "CNF", "SSA", "REC", "FOR", "PVH", "RBR", "BVB", "MCP", "CWB", "POA"],
+  },
+  BEL: {
+    priority1: ["GRU", "BSB", "MAO"],
+    priority2: ["VCP", "GIG", "CNF", "SSA", "REC", "FOR", "SLZ", "MCP", "PMW"],
+  },
+};
+
+function buildNationalMultiHubRoutes(): StarterRouteSeed[] {
+  const routes: StarterRouteSeed[] = [];
+  const seen = new Set<string>();
+
+  for (const [originIata, bands] of Object.entries(HUB_CONNECTIONS)) {
+    const orig = AIRPORTS[originIata];
+    if (!orig) continue;
+
+    const addBand = (dests: string[] | undefined, priority: number) => {
+      if (!dests) return;
+      for (const destinationIata of dests) {
+        if (originIata === destinationIata) continue;
+        const dest = AIRPORTS[destinationIata];
+        if (!dest || orig.city === dest.city) continue;
+
+        const key = `${originIata}->${destinationIata}:ECONOMICA`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const maxMiles = Math.max(orig.baseMaxMiles, dest.baseMaxMiles);
+        routes.push({
+          originIata,
+          originCity: orig.city,
+          destinationIata,
+          destinationCity: dest.city,
+          destinationCountryFlag: "🇧🇷",
+          region: dest.region,
+          cabin: "ECONOMICA",
+          priority,
+          scanIntervalHours: priority === 1 ? 4 : priority === 2 ? 6 : 12,
+          maxTargetOutboundMiles: maxMiles,
+          maxTargetInboundMiles: maxMiles,
+        });
+      }
+    };
+
+    addBand(bands.priority1, 1);
+    addBand(bands.priority2, 2);
+    addBand(bands.priority3, 3);
+  }
+
+  return routes;
 }
 
 export const STARTER_ROUTES: StarterRouteSeed[] = [
-  // Nordeste (todas as 9 capitais)
-  domesticRoute("GRU", "São Paulo", "SSA", "Salvador", "NORDESTE", 1, 25000),
-  domesticRoute("GRU", "São Paulo", "REC", "Recife", "NORDESTE", 1, 25000),
-  domesticRoute("GRU", "São Paulo", "FOR", "Fortaleza", "NORDESTE", 1, 25000),
-  domesticRoute("VCP", "Campinas", "MCZ", "Maceió", "NORDESTE", 2, 24000),
-  domesticRoute("GRU", "São Paulo", "MCZ", "Maceió", "NORDESTE", 2, 24000),
-  domesticRoute("GRU", "São Paulo", "NAT", "Natal", "NORDESTE", 1, 25000),
-  domesticRoute("GRU", "São Paulo", "SLZ", "São Luís", "NORDESTE", 2, 26000),
-  domesticRoute("GRU", "São Paulo", "JPA", "João Pessoa", "NORDESTE", 2, 25000),
-  domesticRoute("GRU", "São Paulo", "THE", "Teresina", "NORDESTE", 2, 26000),
-  domesticRoute("GRU", "São Paulo", "AJU", "Aracaju", "NORDESTE", 2, 25000),
-
-  // Norte (todas as 7 capitais)
-  domesticRoute("GRU", "São Paulo", "MAO", "Manaus", "NORTE", 1, 28000),
-  domesticRoute("BSB", "Brasília", "BEL", "Belém", "NORTE", 2, 22000),
-  domesticRoute("GRU", "São Paulo", "BEL", "Belém", "NORTE", 2, 26000),
-  domesticRoute("GRU", "São Paulo", "PMW", "Palmas", "NORTE", 2, 22000),
-  domesticRoute("GRU", "São Paulo", "PVH", "Porto Velho", "NORTE", 2, 28000),
-  domesticRoute("GRU", "São Paulo", "RBR", "Rio Branco", "NORTE", 3, 30000),
-  domesticRoute("GRU", "São Paulo", "MCP", "Macapá", "NORTE", 3, 29000),
-  domesticRoute("GRU", "São Paulo", "BVB", "Boa Vista", "NORTE", 3, 30000),
-
-  // Sul (todas as 3 capitais + polo turistico Foz do Iguacu)
-  domesticRoute("GIG", "Rio de Janeiro", "IGU", "Foz do Iguaçu", "SUL", 1, 25000),
-  domesticRoute("GRU", "São Paulo", "FLN", "Florianópolis", "SUL", 1, 15000),
-  domesticRoute("GRU", "São Paulo", "POA", "Porto Alegre", "SUL", 2, 18000),
-  domesticRoute("GRU", "São Paulo", "CWB", "Curitiba", "SUL", 1, 13000),
-
-  // Centro-Oeste (todas as 4 capitais incluindo DF)
-  domesticRoute("GRU", "São Paulo", "BSB", "Brasília", "CENTRO_OESTE", 2, 15000),
-  domesticRoute("GRU", "São Paulo", "GYN", "Goiânia", "CENTRO_OESTE", 2, 15000),
-  domesticRoute("GRU", "São Paulo", "CGB", "Cuiabá", "CENTRO_OESTE", 2, 20000),
-  domesticRoute("GRU", "São Paulo", "CGR", "Campo Grande", "CENTRO_OESTE", 2, 18000),
-
-  // Sudeste — capitais (RJ, BH, Vitoria e retornos/ponte aerea para capital SP)
-  domesticRoute("GRU", "São Paulo", "GIG", "Rio de Janeiro", "SUDESTE", 2, 12000),
-  domesticRoute("CGH", "São Paulo", "SDU", "Rio de Janeiro", "SUDESTE", 1, 13000),
-  domesticRoute("GRU", "São Paulo", "CNF", "Belo Horizonte", "SUDESTE", 1, 13000),
-  domesticRoute("GRU", "São Paulo", "VIX", "Vitória", "SUDESTE", 2, 14000),
-  domesticRoute("GIG", "Rio de Janeiro", "GRU", "São Paulo", "SUDESTE", 2, 12000),
-  domesticRoute("SSA", "Salvador", "GRU", "São Paulo", "SUDESTE", 2, 25000),
-
-  // Intra-estadual de São Paulo (alta procura da capital/Campinas para o interior de SP)
-  domesticRoute("GRU", "São Paulo", "RAO", "Ribeirão Preto", "SUDESTE", 1, 12000),
-  domesticRoute("CGH", "São Paulo", "RAO", "Ribeirão Preto", "SUDESTE", 2, 12000),
-  domesticRoute("VCP", "Campinas", "RAO", "Ribeirão Preto", "SUDESTE", 2, 11000),
-  domesticRoute("GRU", "São Paulo", "SJP", "São José do Rio Preto", "SUDESTE", 1, 13000),
-  domesticRoute("CGH", "São Paulo", "SJP", "São José do Rio Preto", "SUDESTE", 2, 13000),
-  domesticRoute("VCP", "Campinas", "SJP", "São José do Rio Preto", "SUDESTE", 2, 12000),
-  domesticRoute("GRU", "São Paulo", "PPB", "Presidente Prudente", "SUDESTE", 1, 14000),
-  domesticRoute("VCP", "Campinas", "PPB", "Presidente Prudente", "SUDESTE", 2, 13000),
-  domesticRoute("GRU", "São Paulo", "JTC", "Bauru", "SUDESTE", 2, 13000),
-  domesticRoute("VCP", "Campinas", "JTC", "Bauru", "SUDESTE", 2, 12000),
-  domesticRoute("GRU", "São Paulo", "ARU", "Araçatuba", "SUDESTE", 2, 14000),
-  domesticRoute("VCP", "Campinas", "ARU", "Araçatuba", "SUDESTE", 2, 13000),
-  domesticRoute("VCP", "Campinas", "MII", "Marília", "SUDESTE", 2, 13000),
-
-  // Internacional (exemplos de referência do cliente mantidos)
+  ...buildNationalMultiHubRoutes(),
+  // Internacional (exemplos de referência pré-existentes)
   {
     originIata: "GRU",
     originCity: "São Paulo",
@@ -191,6 +307,8 @@ export async function runSeed(): Promise<void> {
         destinationCity: route.destinationCity,
         region: route.region,
         destinationCountryFlag: route.destinationCountryFlag,
+        priority: route.priority,
+        scanIntervalHours: route.scanIntervalHours,
         active: true,
       },
     });
