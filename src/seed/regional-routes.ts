@@ -40,7 +40,7 @@ const DEFAULT_PROGRAMS: Array<{
   },
 ];
 
-interface StarterRouteSeed {
+export interface StarterRouteSeed {
   originIata: string;
   originCity: string;
   destinationIata: string;
@@ -54,155 +54,89 @@ interface StarterRouteSeed {
   maxTargetInboundMiles?: number;
 }
 
-const STARTER_ROUTES: StarterRouteSeed[] = [
-  // Nordeste
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "SSA",
-    destinationCity: "Salvador",
+function domesticRoute(
+  originIata: string,
+  originCity: string,
+  destinationIata: string,
+  destinationCity: string,
+  region: BrazilRegion,
+  priority = 2,
+  maxTargetMiles = 20000,
+): StarterRouteSeed {
+  return {
+    originIata,
+    originCity,
+    destinationIata,
+    destinationCity,
     destinationCountryFlag: "🇧🇷",
-    region: "NORDESTE",
+    region,
     cabin: "ECONOMICA",
-    priority: 1,
-    scanIntervalHours: 4,
-    maxTargetOutboundMiles: 25000,
-    maxTargetInboundMiles: 25000,
-  },
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "REC",
-    destinationCity: "Recife",
-    destinationCountryFlag: "🇧🇷",
-    region: "NORDESTE",
-    cabin: "ECONOMICA",
-    priority: 1,
-    scanIntervalHours: 4,
-    maxTargetOutboundMiles: 25000,
-    maxTargetInboundMiles: 25000,
-  },
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "FOR",
-    destinationCity: "Fortaleza",
-    destinationCountryFlag: "🇧🇷",
-    region: "NORDESTE",
-    cabin: "ECONOMICA",
-    priority: 1,
-    scanIntervalHours: 4,
-    maxTargetOutboundMiles: 25000,
-    maxTargetInboundMiles: 25000,
-  },
-  {
-    originIata: "VCP",
-    originCity: "Campinas",
-    destinationIata: "MCZ",
-    destinationCity: "Maceió",
-    destinationCountryFlag: "🇧🇷",
-    region: "NORDESTE",
-    cabin: "ECONOMICA",
-    priority: 2,
-    scanIntervalHours: 6,
-    maxTargetOutboundMiles: 24000,
-    maxTargetInboundMiles: 24000,
-  },
-  // Norte
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "MAO",
-    destinationCity: "Manaus",
-    destinationCountryFlag: "🇧🇷",
-    region: "NORTE",
-    cabin: "ECONOMICA",
-    priority: 1,
-    scanIntervalHours: 6,
-    maxTargetOutboundMiles: 28000,
-    maxTargetInboundMiles: 28000,
-  },
-  {
-    originIata: "BSB",
-    originCity: "Brasília",
-    destinationIata: "BEL",
-    destinationCity: "Belém",
-    destinationCountryFlag: "🇧🇷",
-    region: "NORTE",
-    cabin: "ECONOMICA",
-    priority: 2,
-    scanIntervalHours: 6,
-    maxTargetOutboundMiles: 22000,
-    maxTargetInboundMiles: 22000,
-  },
-  // Sul
-  {
-    originIata: "GIG",
-    originCity: "Rio de Janeiro",
-    destinationIata: "IGU",
-    destinationCity: "Foz do Iguaçu",
-    destinationCountryFlag: "🇧🇷",
-    region: "SUL",
-    cabin: "ECONOMICA",
-    priority: 1,
-    scanIntervalHours: 4,
-    maxTargetOutboundMiles: 25000,
-    maxTargetInboundMiles: 23000,
-  },
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "FLN",
-    destinationCity: "Florianópolis",
-    destinationCountryFlag: "🇧🇷",
-    region: "SUL",
-    cabin: "ECONOMICA",
-    priority: 1,
-    scanIntervalHours: 4,
-    maxTargetOutboundMiles: 15000,
-    maxTargetInboundMiles: 15000,
-  },
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "POA",
-    destinationCity: "Porto Alegre",
-    destinationCountryFlag: "🇧🇷",
-    region: "SUL",
-    cabin: "ECONOMICA",
-    priority: 2,
-    scanIntervalHours: 6,
-    maxTargetOutboundMiles: 18000,
-    maxTargetInboundMiles: 18000,
-  },
-  // Centro-Oeste e Sudeste
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "BSB",
-    destinationCity: "Brasília",
-    destinationCountryFlag: "🇧🇷",
-    region: "CENTRO_OESTE",
-    cabin: "ECONOMICA",
-    priority: 2,
-    scanIntervalHours: 6,
-    maxTargetOutboundMiles: 15000,
-    maxTargetInboundMiles: 15000,
-  },
-  {
-    originIata: "GRU",
-    originCity: "São Paulo",
-    destinationIata: "GIG",
-    destinationCity: "Rio de Janeiro",
-    destinationCountryFlag: "🇧🇷",
-    region: "SUDESTE",
-    cabin: "ECONOMICA",
-    priority: 2,
-    scanIntervalHours: 6,
-    maxTargetOutboundMiles: 12000,
-    maxTargetInboundMiles: 12000,
-  },
-  // Internacional (exemplos de referência do cliente)
+    priority,
+    scanIntervalHours: priority === 1 ? 4 : 6,
+    maxTargetOutboundMiles: maxTargetMiles,
+    maxTargetInboundMiles: maxTargetMiles,
+  };
+}
+
+export const STARTER_ROUTES: StarterRouteSeed[] = [
+  // Nordeste (todas as 9 capitais)
+  domesticRoute("GRU", "São Paulo", "SSA", "Salvador", "NORDESTE", 1, 25000),
+  domesticRoute("GRU", "São Paulo", "REC", "Recife", "NORDESTE", 1, 25000),
+  domesticRoute("GRU", "São Paulo", "FOR", "Fortaleza", "NORDESTE", 1, 25000),
+  domesticRoute("VCP", "Campinas", "MCZ", "Maceió", "NORDESTE", 2, 24000),
+  domesticRoute("GRU", "São Paulo", "MCZ", "Maceió", "NORDESTE", 2, 24000),
+  domesticRoute("GRU", "São Paulo", "NAT", "Natal", "NORDESTE", 1, 25000),
+  domesticRoute("GRU", "São Paulo", "SLZ", "São Luís", "NORDESTE", 2, 26000),
+  domesticRoute("GRU", "São Paulo", "JPA", "João Pessoa", "NORDESTE", 2, 25000),
+  domesticRoute("GRU", "São Paulo", "THE", "Teresina", "NORDESTE", 2, 26000),
+  domesticRoute("GRU", "São Paulo", "AJU", "Aracaju", "NORDESTE", 2, 25000),
+
+  // Norte (todas as 7 capitais)
+  domesticRoute("GRU", "São Paulo", "MAO", "Manaus", "NORTE", 1, 28000),
+  domesticRoute("BSB", "Brasília", "BEL", "Belém", "NORTE", 2, 22000),
+  domesticRoute("GRU", "São Paulo", "BEL", "Belém", "NORTE", 2, 26000),
+  domesticRoute("GRU", "São Paulo", "PMW", "Palmas", "NORTE", 2, 22000),
+  domesticRoute("GRU", "São Paulo", "PVH", "Porto Velho", "NORTE", 2, 28000),
+  domesticRoute("GRU", "São Paulo", "RBR", "Rio Branco", "NORTE", 3, 30000),
+  domesticRoute("GRU", "São Paulo", "MCP", "Macapá", "NORTE", 3, 29000),
+  domesticRoute("GRU", "São Paulo", "BVB", "Boa Vista", "NORTE", 3, 30000),
+
+  // Sul (todas as 3 capitais + polo turistico Foz do Iguacu)
+  domesticRoute("GIG", "Rio de Janeiro", "IGU", "Foz do Iguaçu", "SUL", 1, 25000),
+  domesticRoute("GRU", "São Paulo", "FLN", "Florianópolis", "SUL", 1, 15000),
+  domesticRoute("GRU", "São Paulo", "POA", "Porto Alegre", "SUL", 2, 18000),
+  domesticRoute("GRU", "São Paulo", "CWB", "Curitiba", "SUL", 1, 13000),
+
+  // Centro-Oeste (todas as 4 capitais incluindo DF)
+  domesticRoute("GRU", "São Paulo", "BSB", "Brasília", "CENTRO_OESTE", 2, 15000),
+  domesticRoute("GRU", "São Paulo", "GYN", "Goiânia", "CENTRO_OESTE", 2, 15000),
+  domesticRoute("GRU", "São Paulo", "CGB", "Cuiabá", "CENTRO_OESTE", 2, 20000),
+  domesticRoute("GRU", "São Paulo", "CGR", "Campo Grande", "CENTRO_OESTE", 2, 18000),
+
+  // Sudeste — capitais (RJ, BH, Vitoria e retornos/ponte aerea para capital SP)
+  domesticRoute("GRU", "São Paulo", "GIG", "Rio de Janeiro", "SUDESTE", 2, 12000),
+  domesticRoute("CGH", "São Paulo", "SDU", "Rio de Janeiro", "SUDESTE", 1, 13000),
+  domesticRoute("GRU", "São Paulo", "CNF", "Belo Horizonte", "SUDESTE", 1, 13000),
+  domesticRoute("GRU", "São Paulo", "VIX", "Vitória", "SUDESTE", 2, 14000),
+  domesticRoute("GIG", "Rio de Janeiro", "GRU", "São Paulo", "SUDESTE", 2, 12000),
+  domesticRoute("SSA", "Salvador", "GRU", "São Paulo", "SUDESTE", 2, 25000),
+
+  // Intra-estadual de São Paulo (alta procura da capital/Campinas para o interior de SP)
+  domesticRoute("GRU", "São Paulo", "RAO", "Ribeirão Preto", "SUDESTE", 1, 12000),
+  domesticRoute("CGH", "São Paulo", "RAO", "Ribeirão Preto", "SUDESTE", 2, 12000),
+  domesticRoute("VCP", "Campinas", "RAO", "Ribeirão Preto", "SUDESTE", 2, 11000),
+  domesticRoute("GRU", "São Paulo", "SJP", "São José do Rio Preto", "SUDESTE", 1, 13000),
+  domesticRoute("CGH", "São Paulo", "SJP", "São José do Rio Preto", "SUDESTE", 2, 13000),
+  domesticRoute("VCP", "Campinas", "SJP", "São José do Rio Preto", "SUDESTE", 2, 12000),
+  domesticRoute("GRU", "São Paulo", "PPB", "Presidente Prudente", "SUDESTE", 1, 14000),
+  domesticRoute("VCP", "Campinas", "PPB", "Presidente Prudente", "SUDESTE", 2, 13000),
+  domesticRoute("GRU", "São Paulo", "JTC", "Bauru", "SUDESTE", 2, 13000),
+  domesticRoute("VCP", "Campinas", "JTC", "Bauru", "SUDESTE", 2, 12000),
+  domesticRoute("GRU", "São Paulo", "ARU", "Araçatuba", "SUDESTE", 2, 14000),
+  domesticRoute("VCP", "Campinas", "ARU", "Araçatuba", "SUDESTE", 2, 13000),
+  domesticRoute("VCP", "Campinas", "MII", "Marília", "SUDESTE", 2, 13000),
+
+  // Internacional (exemplos de referência do cliente mantidos)
   {
     originIata: "GRU",
     originCity: "São Paulo",
@@ -258,8 +192,11 @@ export async function runSeed(): Promise<void> {
       },
       create: route,
       update: {
+        originCity: route.originCity,
+        destinationCity: route.destinationCity,
         region: route.region,
         destinationCountryFlag: route.destinationCountryFlag,
+        active: true,
       },
     });
   }
