@@ -1,24 +1,149 @@
+import fs from "node:fs";
+import path from "node:path";
+import { BrazilRegion, ProgramCode } from "@prisma/client";
+import { env } from "../config/env.js";
 import { prisma } from "../db/prisma.js";
 import { verifyAndHealRoutine } from "../services/routine-verifier.js";
+import {
+  computeLegBrl,
+  formatBrlCurrency,
+  formatDealMessage,
+  formatMilesPtBr,
+} from "../services/whatsapp-formatter.js";
+
+const PROGRAM_DISPLAY: Record<ProgramCode, string> = {
+  SMILES: "Smiles",
+  TUDOAZUL: "TudoAzul",
+  LATAM_PASS: "LATAM Pass",
+  ECONOMILHA: "EconoMilha",
+};
+
+const DESTINATIONS_DIR = path.resolve(process.cwd(), "public", "destinations");
+
+export function resolveDestinationImageUrl(
+  destinationIata: string,
+  storedImageUrl?: string | null,
+): string | null {
+  if (storedImageUrl) return storedImageUrl;
+  const code = destinationIata.toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+  if (!code) return null;
+  for (const ext of ["jpg", "jpeg", "png", "webp"]) {
+    const candidate = path.join(DESTINATIONS_DIR, `${code}.${ext}`);
+    if (fs.existsSync(candidate)) {
+      return `/assets/destinations/${code}.${ext}`;
+    }
+  }
+  return null;
+}
+
+function formatPtShortDate(isoDate: string): string {
+  const parts = isoDate.slice(0, 10).split("-");
+  if (parts.length !== 3) return isoDate;
+  const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+  const mIdx = Number.parseInt(parts[1], 10) - 1;
+  const yrShort = parts[0].slice(2);
+  return `${months[mIdx] ?? parts[1]}/${yrShort}:${parts[2]}`;
+}
+
+function buildSnapshotView(
+  s: {
+    id: string;
+    program: ProgramCode;
+    airline: string;
+    cabin: "ECONOMICA" | "EXECUTIVA";
+    direction: "OUTBOUND" | "INBOUND";
+    travelDate: Date;
+    miles: number;
+    taxesBrl: unknown;
+    stops: number | null;
+    flightCode: string | null;
+    sourceMode: string;
+    scrapedAt: Date;
+    route: {
+      originIata: string;
+      originCity: string;
+      destinationIata: string;
+      destinationCity: string;
+      destinationCountryFlag: string;
+      region: BrazilRegion;
+      imageUrl: string | null;
+    };
+  },
+  milheiroByProgram: Map<ProgramCode, number>,
+) {
+  const milheiroBrl = milheiroByProgram.get(s.program) ?? 18;
+  const taxesBrl = s.taxesBrl !== null && s.taxesBrl !== undefined ? Number(s.taxesBrl) : null;
+  const legBrl = computeLegBrl(s.miles, milheiroBrl);
+  const estimatedBrl = Number((legBrl + (taxesBrl ?? 0)).toFixed(2));
+  const travelIso = s.travelDate.toISOString().slice(0, 10);
+  const outboundDatesText = formatPtShortDate(travelIso);
+  const inboundDatesText = outboundDatesText;
+  const imageUrl = resolveDestinationImageUrl(s.route.destinationIata, s.route.imageUrl);
+
+  const whatsappText = formatDealMessage({
+    cabin: s.cabin,
+    originCity: s.route.originCity,
+    originIata: s.route.originIata,
+    destinationCity: s.route.destinationCity,
+    destinationIata: s.route.destinationIata,
+    destinationCountryFlag: s.route.destinationCountryFlag,
+    airline: s.airline,
+    program: s.program,
+    outboundMiles: s.miles,
+    inboundMiles: s.miles,
+    outboundDatesText,
+    inboundDatesText,
+    milheiroBrl,
+    emitLinkUrl: env.EMIT_LINK_URL,
+    supportNote: env.SUPPORT_NOTE,
+  });
+
+  return {
+    id: s.id,
+    region: s.route.region,
+    route: `${s.route.originIata} -> ${s.route.destinationIata}`,
+    originIata: s.route.originIata,
+    originCity: s.route.originCity,
+    destinationIata: s.route.destinationIata,
+    destinationCity: s.route.destinationCity,
+    destinationCountryFlag: s.route.destinationCountryFlag,
+    imageUrl,
+    program: s.program,
+    programLabel: PROGRAM_DISPLAY[s.program],
+    airline: s.airline,
+    cabin: s.cabin,
+    direction: s.direction,
+    travelDate: travelIso,
+    outboundDatesText,
+    inboundDatesText,
+    flightCode: s.flightCode,
+    miles: s.miles,
+    milheiroBrl,
+    legBrl,
+    taxesBrl,
+    estimatedBrl,
+    stops: s.stops,
+    sourceMode: s.sourceMode,
+    scrapedAt: s.scrapedAt.toISOString(),
+    emitLinkUrl: env.EMIT_LINK_URL,
+    supportNote: env.SUPPORT_NOTE,
+    whatsappText,
+  };
+}
 
 /**
- * Aggregates live PostgreSQL data for the Radar Milhas operational dashboard.
+ * Aggregates KPIs, lowest fare per region (24h), program status, and deals for the dashboard.
  */
 export async function getDashboardSummary() {
   const since24h = new Date(Date.now() - 24 * 3_600_000);
+  const allRegions = Object.values(BrazilRegion);
 
-  const [routes, programs, snapshots, deals, drifts, routine] = await Promise.all([
+  const [routes, programs, deals, drifts, routine, ...regionBestRows] = await Promise.all([
     prisma.monitoredRoute.findMany({
       where: { active: true },
       orderBy: [{ priority: "asc" }, { region: "asc" }, { destinationCity: "asc" }],
     }),
     prisma.programConfig.findMany({ orderBy: { program: "asc" } }),
-    prisma.fareSnapshot.findMany({
-      where: { scrapedAt: { gte: since24h } },
-      include: { route: true },
-      orderBy: [{ scrapedAt: "desc" }],
-      take: 250,
-    }),
     prisma.dealAlert.findMany({
       include: { route: true },
       orderBy: { createdAt: "desc" },
@@ -30,59 +155,30 @@ export async function getDashboardSummary() {
       take: 25,
     }),
     verifyAndHealRoutine({ live: false }),
+    ...allRegions.map((region) =>
+      prisma.fareSnapshot.findFirst({
+        where: {
+          scrapedAt: { gte: since24h },
+          route: { region },
+        },
+        include: { route: true },
+        orderBy: [{ miles: "asc" }, { scrapedAt: "desc" }],
+      }),
+    ),
   ]);
 
   const milheiroByProgram = new Map(
     programs.map((p) => [p.program, Number(p.milheiroBrl)]),
   );
 
-  const bestByRegion = new Map<
-    string,
-    {
-      region: string;
-      route: string;
-      destinationCity: string;
-      program: string;
-      airline: string;
-      travelDate: string;
-      flightCode: string | null;
-      miles: number;
-      taxesBrl: number | null;
-      stops: number | null;
-      estimatedBrl: number;
-      scrapedAt: string;
-    }
-  >();
-
-  for (const s of snapshots) {
-    const region = s.route.region;
-    const milheiro = milheiroByProgram.get(s.program) ?? 18;
-    const taxes = s.taxesBrl !== null ? Number(s.taxesBrl) : null;
-    const est = Number(((s.miles / 1000) * milheiro + (taxes ?? 0)).toFixed(2));
-    const current = bestByRegion.get(region);
-
-    if (!current || s.miles < current.miles) {
-      bestByRegion.set(region, {
-        region,
-        route: `${s.route.originIata} -> ${s.route.destinationIata}`,
-        destinationCity: s.route.destinationCity,
-        program: s.program,
-        airline: s.airline,
-        travelDate: s.travelDate.toISOString().slice(0, 10),
-        flightCode: s.flightCode,
-        miles: s.miles,
-        taxesBrl: taxes,
-        stops: s.stops,
-        estimatedBrl: est,
-        scrapedAt: s.scrapedAt.toISOString(),
-      });
-    }
-  }
+  const bestByRegion = regionBestRows
+    .filter((row): row is NonNullable<typeof row> => row !== null)
+    .map((row) => buildSnapshotView(row, milheiroByProgram));
 
   return {
     generatedAt: new Date().toISOString(),
     routine,
-    bestByRegion: Array.from(bestByRegion.values()),
+    bestByRegion,
     programs: programs.map((p) => ({
       program: p.program,
       displayName: p.displayName,
@@ -103,34 +199,82 @@ export async function getDashboardSummary() {
       cabin: r.cabin,
       priority: r.priority,
       maxTargetOutboundMiles: r.maxTargetOutboundMiles,
+      imageUrl: resolveDestinationImageUrl(r.destinationIata, r.imageUrl),
       lastScannedAt: r.lastScannedAt,
     })),
-    snapshots: snapshots.map((s) => {
-      const milheiro = milheiroByProgram.get(s.program) ?? 18;
-      const taxes = s.taxesBrl !== null ? Number(s.taxesBrl) : null;
-      return {
-        id: s.id,
-        region: s.route.region,
-        route: `${s.route.originIata} -> ${s.route.destinationIata}`,
-        destinationCity: s.route.destinationCity,
-        program: s.program,
-        airline: s.airline,
-        cabin: s.cabin,
-        direction: s.direction,
-        travelDate: s.travelDate.toISOString().slice(0, 10),
-        flightCode: s.flightCode,
-        miles: s.miles,
-        taxesBrl: taxes,
-        stops: s.stops,
-        estimatedBrl: Number(((s.miles / 1000) * milheiro + (taxes ?? 0)).toFixed(2)),
-        sourceMode: s.sourceMode,
-        scrapedAt: s.scrapedAt.toISOString(),
-      };
-    }),
     deals,
     drifts,
   };
 }
+
+/**
+ * Returns server-side paginated FareSnapshots filtered optionally by BrazilRegion.
+ */
+export async function getPaginatedSnapshots(params: {
+  region?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const pageSize = Math.min(100, Math.max(5, Number(params.pageSize) || 20));
+  const requestedPage = Math.max(1, Number(params.page) || 1);
+
+  const regionValid =
+    params.region && Object.values(BrazilRegion).includes(params.region as BrazilRegion)
+      ? (params.region as BrazilRegion)
+      : undefined;
+
+  const where = regionValid ? { route: { region: regionValid } } : undefined;
+
+  const [total, programs] = await Promise.all([
+    prisma.fareSnapshot.count({ where }),
+    prisma.programConfig.findMany({ orderBy: { program: "asc" } }),
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+
+  const rows = await prisma.fareSnapshot.findMany({
+    where,
+    include: { route: true },
+    orderBy: [{ scrapedAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+  });
+
+  const milheiroByProgram = new Map(
+    programs.map((p) => [p.program, Number(p.milheiroBrl)]),
+  );
+
+  return {
+    page,
+    pageSize,
+    total,
+    totalPages,
+    region: regionValid ?? "ALL",
+    items: rows.map((row) => buildSnapshotView(row, milheiroByProgram)),
+  };
+}
+
+/**
+ * Syncs missing MonitoredRoute.imageUrl records with generated local destination postcards.
+ */
+export async function syncRouteImagesFromDisk(): Promise<number> {
+  const routes = await prisma.monitoredRoute.findMany();
+  let updated = 0;
+  for (const r of routes) {
+    const resolved = resolveDestinationImageUrl(r.destinationIata, null);
+    if (resolved && r.imageUrl !== resolved) {
+      await prisma.monitoredRoute.update({
+        where: { id: r.id },
+        data: { imageUrl: resolved },
+      });
+      updated += 1;
+    }
+  }
+  return updated;
+}
+
+export { computeLegBrl, formatBrlCurrency, formatMilesPtBr };
 
 /**
  * Renders the self-contained Radar Milhas monitoring UI served at GET /.
@@ -171,12 +315,12 @@ export function renderDashboardHtml(): string {
     h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
     .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
-    button {
+    button, select {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+      border-radius: 8px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer;
     }
     button.primary { background: #0284c7; border-color: #0369a1; color: #fff; }
-    button:disabled { opacity: 0.6; cursor: wait; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     .kpis {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;
       margin-bottom: 22px;
@@ -196,7 +340,15 @@ export function renderDashboardHtml(): string {
     }
     .pill.active { background: #0284c7; border-color: #0284c7; color: #fff; }
     .region-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-    .region-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .region-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+      cursor: pointer; transition: border-color 0.15s, transform 0.15s;
+    }
+    .region-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .region-thumb {
+      width: 100%; height: 112px; object-fit: cover; border-radius: 8px; margin-bottom: 10px;
+      background: var(--panel-2); display: block;
+    }
     .badge {
       display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
       background: var(--panel-2); color: var(--accent); border: 1px solid var(--border);
@@ -207,10 +359,57 @@ export function renderDashboardHtml(): string {
     table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
     th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
     th { background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+    tbody tr.flight-row { cursor: pointer; transition: background 0.12s; }
+    tbody tr.flight-row:hover { background: rgba(56, 189, 248, 0.08); }
     tr:last-child td { border-bottom: none; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .empty { color: var(--muted); padding: 18px; text-align: center; font-size: 13px; }
     #actionStatus { font-size: 13px; color: var(--accent); margin-bottom: 14px; min-height: 18px; }
+    .pager {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      margin-top: 12px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      font-size: 13px;
+    }
+    .pager-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .pager button.active-page { background: #0284c7; border-color: #0284c7; color: #fff; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; padding: 18px; z-index: 9999;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-shell {
+      width: 100%; max-width: 470px; max-height: 92vh; overflow-y: auto;
+      background: #0b141a; border: 1px solid #233138; border-radius: 14px; padding: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .modal-top {
+      display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 12px;
+      color: #e9edef; font-size: 13px; border-bottom: 1px solid #202c33; margin-bottom: 12px;
+    }
+    .wa-bubble {
+      background: #ffffff; color: #111b21; border-radius: 10px; padding: 8px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 13.5px; line-height: 1.42; box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    }
+    .wa-sender {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12.5px; padding: 2px 4px 6px;
+    }
+    .wa-sender-name { color: #9b1c31; font-weight: 600; }
+    .wa-sender-phone { color: #667781; font-size: 12px; }
+    .wa-photo {
+      width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; display: block;
+      margin-bottom: 8px; background: #e2e8f0;
+    }
+    .wa-body { padding: 2px 6px 4px; word-break: break-word; }
+    .wa-body p { margin: 0 0 8px; }
+    .wa-body p:last-child { margin-bottom: 0; }
+    .wa-link { color: #027eb5; text-decoration: underline; }
+    .wa-time { text-align: right; color: #667781; font-size: 11px; padding: 2px 6px 0; }
+    .modal-actions {
+      display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; padding-top: 10px;
+      border-top: 1px solid #202c33;
+    }
   </style>
 </head>
 <body>
@@ -221,25 +420,25 @@ export function renderDashboardHtml(): string {
         <div class="sub" id="lastUpdated">Carregando dados do PostgreSQL...</div>
       </div>
       <div class="actions">
-        <button id="btnRefresh" onclick="loadData()">Atualizar painel</button>
+        <button id="btnRefresh" onclick="refreshAll()">Atualizar painel</button>
         <button id="btnVerify" class="primary" onclick="runVerify()">Verificar rotina (Auto-Cura)</button>
       </div>
     </header>
 
     <div id="actionStatus"></div>
-
     <div class="kpis" id="kpis"></div>
 
     <div class="section">
       <div class="section-head">
         <h2>Menor tarifa coletada por regiao (24h)</h2>
+        <span class="sub">Clique em um card ou voo para visualizar o preview no grupo WhatsApp</span>
       </div>
       <div class="region-grid" id="regionCards"></div>
     </div>
 
     <div class="section">
       <div class="section-head">
-        <h2>Ultimos voos coletados</h2>
+        <h2>Voos coletados</h2>
         <div class="pills" id="regionPills"></div>
       </div>
       <div style="overflow-x:auto">
@@ -261,6 +460,7 @@ export function renderDashboardHtml(): string {
           <tbody id="snapshotsBody"></tbody>
         </table>
       </div>
+      <div class="pager" id="pagerBar"></div>
     </div>
 
     <div class="section">
@@ -285,6 +485,19 @@ export function renderDashboardHtml(): string {
     </div>
   </div>
 
+  <div class="modal-backdrop" id="previewModal" onclick="if (event.target === this) closePreview()">
+    <div class="modal-shell">
+      <div class="modal-top">
+        <strong>Preview de disparo no grupo WhatsApp</strong>
+        <button onclick="closePreview()" aria-label="Fechar preview">Fechar</button>
+      </div>
+      <div class="wa-bubble" id="waBubbleContent"></div>
+      <div class="modal-actions">
+        <button id="btnCopyWa" class="primary" onclick="copyWhatsappText()">Copiar texto WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const REGION_LABELS = {
       ALL: 'Todas',
@@ -296,8 +509,15 @@ export function renderDashboardHtml(): string {
       INTERNACIONAL: 'Internacional'
     };
 
-    let currentData = null;
+    const REGION_ORDER = ['NORTE', 'NORDESTE', 'CENTRO_OESTE', 'SUDESTE', 'SUL', 'INTERNACIONAL'];
+
+    let summaryData = null;
+    let pageData = null;
     let selectedRegion = 'ALL';
+    let currentPage = 1;
+    let pageSize = 20;
+    let activeWhatsappText = '';
+    const itemStore = new Map();
 
     function esc(val) {
       return String(val ?? '')
@@ -321,9 +541,9 @@ export function renderDashboardHtml(): string {
       return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
     }
 
-    function render() {
-      if (!currentData) return;
-      const d = currentData;
+    function renderSummary() {
+      if (!summaryData) return;
+      const d = summaryData;
       const r = d.routine;
       document.getElementById('lastUpdated').textContent =
         'Ultima atualizacao: ' + fmtTime(d.generatedAt) + ' (Horario de Brasilia)';
@@ -337,45 +557,27 @@ export function renderDashboardHtml(): string {
         { label: 'Status da Rotina', val: '<span class="badge ' + statusClass + '">' + esc(r.status) + '</span>' }
       ].map(k => '<div class="card"><div class="kpi-label">' + k.label + '</div><div class="kpi-val">' + k.val + '</div></div>').join('');
 
-      const regionOrder = ['NORTE', 'NORDESTE', 'CENTRO_OESTE', 'SUDESTE', 'SUL', 'INTERNACIONAL'];
       const mapBest = new Map(d.bestByRegion.map(item => [item.region, item]));
-      document.getElementById('regionCards').innerHTML = regionOrder.map(reg => {
+      document.getElementById('regionCards').innerHTML = REGION_ORDER.map(reg => {
         const item = mapBest.get(reg);
         if (!item) {
-          return '<div class="region-card"><span class="badge">' + esc(REGION_LABELS[reg] || reg) + '</span><div class="empty">Sem coleta nas ultimas 24h</div></div>';
+          return '<div class="card"><span class="badge">' + esc(REGION_LABELS[reg] || reg) + '</span><div class="empty">Sem coleta nas ultimas 24h</div></div>';
         }
-        return '<div class="region-card">' +
+        itemStore.set('best:' + reg, item);
+        const imgHtml = item.imageUrl
+          ? '<img class="region-thumb" src="' + esc(item.imageUrl) + '" alt="' + esc(item.destinationCity) + '" onerror="this.style.display=\\'none\\'" />'
+          : '';
+        return '<div class="region-card" onclick="openPreviewByKey(\\'best:' + reg + '\\')">' +
+          imgHtml +
           '<div style="display:flex;justify-content:space-between;align-items:center">' +
             '<span class="badge ok">' + esc(REGION_LABELS[reg] || reg) + '</span>' +
             '<span class="mono" style="font-size:12px;color:var(--muted)">' + esc(item.travelDate) + '</span>' +
           '</div>' +
           '<div style="font-size:16px;font-weight:700;margin-top:8px">' + esc(item.route) + ' (' + esc(item.destinationCity) + ')</div>' +
           '<div style="font-size:20px;font-weight:700;color:var(--accent);margin-top:4px">' + fmtMiles(item.miles) + ' milhas</div>' +
-          '<div class="sub">' + esc(item.program) + ' • ' + esc(item.flightCode || '-') + ' • Taxas ' + fmtBrl(item.taxesBrl) + ' • Est. ' + fmtBrl(item.estimatedBrl) + '</div>' +
+          '<div class="sub">' + esc(item.programLabel) + ' • ' + esc(item.flightCode || '-') + ' • Taxas ' + fmtBrl(item.taxesBrl) + ' • Est. ' + fmtBrl(item.estimatedBrl) + '</div>' +
         '</div>';
       }).join('');
-
-      document.getElementById('regionPills').innerHTML = ['ALL', ...regionOrder].map(reg =>
-        '<button class="pill ' + (selectedRegion === reg ? 'active' : '') + '" onclick="setRegion(\\'' + reg + '\\')">' +
-          esc(REGION_LABELS[reg] || reg) +
-        '</button>'
-      ).join('');
-
-      const rows = d.snapshots.filter(s => selectedRegion === 'ALL' || s.region === selectedRegion).slice(0, 60);
-      document.getElementById('snapshotsBody').innerHTML = rows.length
-        ? rows.map(s => '<tr>' +
-            '<td><span class="badge">' + esc(REGION_LABELS[s.region] || s.region) + '</span></td>' +
-            '<td class="mono">' + esc(s.route) + ' <span class="sub">(' + esc(s.destinationCity) + ')</span></td>' +
-            '<td>' + esc(s.program) + '</td>' +
-            '<td class="mono">' + esc(s.travelDate) + '</td>' +
-            '<td class="mono">' + esc(s.flightCode || '-') + '</td>' +
-            '<td><strong>' + fmtMiles(s.miles) + '</strong></td>' +
-            '<td>' + fmtBrl(s.taxesBrl) + '</td>' +
-            '<td>' + fmtBrl(s.estimatedBrl) + '</td>' +
-            '<td>' + (s.stops === 0 ? 'Direto' : (s.stops ?? '-')) + '</td>' +
-            '<td class="sub">' + fmtTime(s.scrapedAt) + '</td>' +
-          '</tr>').join('')
-        : '<tr><td colspan="10" class="empty">Nenhum snapshot para este filtro.</td></tr>';
 
       document.getElementById('programsBody').innerHTML = d.programs.map(p => {
         const badge = p.circuitOpenUntil
@@ -392,18 +594,156 @@ export function renderDashboardHtml(): string {
       }).join('');
     }
 
-    function setRegion(reg) {
-      selectedRegion = reg;
-      render();
+    function renderSnapshots() {
+      document.getElementById('regionPills').innerHTML = ['ALL', ...REGION_ORDER].map(reg =>
+        '<button class="pill ' + (selectedRegion === reg ? 'active' : '') + '" onclick="setRegion(\\'' + reg + '\\')">' +
+          esc(REGION_LABELS[reg] || reg) +
+        '</button>'
+      ).join('');
+
+      if (!pageData) return;
+      const rows = pageData.items || [];
+      for (const s of rows) {
+        itemStore.set(s.id, s);
+      }
+
+      document.getElementById('snapshotsBody').innerHTML = rows.length
+        ? rows.map(s => '<tr class="flight-row" onclick="openPreviewByKey(\\'' + esc(s.id) + '\\')">' +
+            '<td><span class="badge">' + esc(REGION_LABELS[s.region] || s.region) + '</span></td>' +
+            '<td class="mono">' + esc(s.route) + ' <span class="sub">(' + esc(s.destinationCity) + ')</span></td>' +
+            '<td>' + esc(s.programLabel) + '</td>' +
+            '<td class="mono">' + esc(s.travelDate) + '</td>' +
+            '<td class="mono">' + esc(s.flightCode || '-') + '</td>' +
+            '<td><strong>' + fmtMiles(s.miles) + '</strong></td>' +
+            '<td>' + fmtBrl(s.taxesBrl) + '</td>' +
+            '<td>' + fmtBrl(s.estimatedBrl) + '</td>' +
+            '<td>' + (s.stops === 0 ? 'Direto' : (s.stops ?? '-')) + '</td>' +
+            '<td class="sub">' + fmtTime(s.scrapedAt) + '</td>' +
+          '</tr>').join('')
+        : '<tr><td colspan="10" class="empty">Nenhum voo encontrado para este filtro.</td></tr>';
+
+      const startIdx = pageData.total === 0 ? 0 : (pageData.page - 1) * pageData.pageSize + 1;
+      const endIdx = Math.min(pageData.total, pageData.page * pageData.pageSize);
+      const startPage = Math.max(1, pageData.page - 2);
+      const endPage = Math.min(pageData.totalPages, pageData.page + 2);
+      let pageButtons = '';
+      for (let p = startPage; p <= endPage; p++) {
+        pageButtons += '<button class="' + (p === pageData.page ? 'active-page' : '') + '" onclick="goToPage(' + p + ')">' + p + '</button>';
+      }
+
+      document.getElementById('pagerBar').innerHTML =
+        '<div class="sub" style="margin:0">Mostrando <strong>' + startIdx + '–' + endIdx + '</strong> de <strong>' + pageData.total + '</strong> voos • Pagina <strong>' + pageData.page + '</strong> de <strong>' + pageData.totalPages + '</strong></div>' +
+        '<div class="pager-controls">' +
+          '<label class="sub" style="margin:0">Por pagina:</label>' +
+          '<select onchange="changePageSize(this.value)">' +
+            [10, 20, 50, 100].map(sz => '<option value="' + sz + '" ' + (sz === pageSize ? 'selected' : '') + '>' + sz + '</option>').join('') +
+          '</select>' +
+          '<button ' + (pageData.page <= 1 ? 'disabled' : '') + ' onclick="goToPage(1)">Primeira</button>' +
+          '<button ' + (pageData.page <= 1 ? 'disabled' : '') + ' onclick="goToPage(' + (pageData.page - 1) + ')">Anterior</button>' +
+          pageButtons +
+          '<button ' + (pageData.page >= pageData.totalPages ? 'disabled' : '') + ' onclick="goToPage(' + (pageData.page + 1) + ')">Proxima</button>' +
+          '<button ' + (pageData.page >= pageData.totalPages ? 'disabled' : '') + ' onclick="goToPage(' + pageData.totalPages + ')">Ultima</button>' +
+        '</div>';
     }
 
-    async function loadData() {
+    function openPreviewByKey(key) {
+      const item = itemStore.get(key);
+      if (!item) return;
+      activeWhatsappText = item.whatsappText || '';
+      const timeNow = new Date(item.scrapedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+      const legBrlStr = Number(item.legBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const totalRoundBrl = Number(item.legBrl * 2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const milheiroStr = Number(item.milheiroBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const milesStr = fmtMiles(item.miles);
+      const flag = item.destinationCountryFlag ? ' ' + esc(item.destinationCountryFlag) : '';
+      const imgHtml = item.imageUrl
+        ? '<img class="wa-photo" src="' + esc(item.imageUrl) + '" alt="' + esc(item.destinationCity) + '" onerror="this.style.display=\\'none\\'" />'
+        : '';
+
+      document.getElementById('waBubbleContent').innerHTML =
+        '<div class="wa-sender">' +
+          '<span class="wa-sender-name">~ Radar Milhas | Central de Voos</span>' +
+          '<span class="wa-sender-phone">Preview Grupo</span>' +
+        '</div>' +
+        imgHtml +
+        '<div class="wa-body">' +
+          '<p>🌟 <strong>Classe de Viagem</strong> : ' + esc(item.cabin) + '</p>' +
+          '<p>🗺️ <strong>Origem</strong> : ' + esc(item.originCity) + ' (' + esc(item.originIata) + ') ✈️ <strong>Destino</strong> : ' + esc(item.destinationCity) + ' (' + esc(item.destinationIata) + ')' + flag + '</p>' +
+          '<p>🏢 <strong>Companhia Aérea</strong> : ' + esc(item.airline) + '<br>' +
+          '🪙 <strong>Tipo de milhas</strong> : ' + esc(item.programLabel) + '<br>' +
+          '🔁 <strong>Tipo de viagem</strong> : Ida e Volta (simulação pelo trecho coletado)<br>' +
+          '💵 <strong>Valor por trecho</strong> : ' + esc(milesStr) + ' / ' + esc(milesStr) + ' Milhas ' + esc(item.programLabel) + ' + taxas' +
+          (item.taxesBrl !== null ? ' (' + fmtBrl(item.taxesBrl) + ')' : '') + '</p>' +
+          '<p>📅 <strong>Datas de ida</strong> :<br>' + esc(item.outboundDatesText) + (item.flightCode ? ' (' + esc(item.flightCode) + ')' : '') + '</p>' +
+          '<p>📅 <strong>Datas de volta</strong> :<br>' + esc(item.inboundDatesText) + '</p>' +
+          '<p>🤑 Média em dinheiro em nosso sistema de compra de milhas (' + esc(item.supportNote) + '):<br>' +
+          'Ida: ' + esc(milesStr) + ' x R$ ' + esc(milheiroStr) + ' = R$ ' + esc(legBrlStr) + ' + txs<br>' +
+          'Volta: ' + esc(milesStr) + ' x R$ ' + esc(milheiroStr) + ' = R$ ' + esc(legBrlStr) + ' + txs<br>' +
+          '💲 <strong>Total Ida e Volta</strong>: R$ ' + esc(totalRoundBrl) + ' + txs</p>' +
+          '<p>⭐ Quer emitir HOJE com praticidade e agilidade?<br>' +
+          '👇 Preencha seu pedido aqui:<br>' +
+          '📲 <span class="wa-link">' + esc(item.emitLinkUrl) + '</span></p>' +
+        '</div>' +
+        '<div class="wa-time">' + esc(timeNow) + '</div>';
+
+      document.getElementById('btnCopyWa').textContent = 'Copiar texto WhatsApp';
+      document.getElementById('previewModal').classList.add('open');
+    }
+
+    function closePreview() {
+      document.getElementById('previewModal').classList.remove('open');
+    }
+
+    async function copyWhatsappText() {
+      if (!activeWhatsappText) return;
+      try {
+        await navigator.clipboard.writeText(activeWhatsappText);
+        document.getElementById('btnCopyWa').textContent = 'Copiado!';
+      } catch {
+        document.getElementById('btnCopyWa').textContent = 'Nao foi possivel copiar';
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closePreview();
+    });
+
+    function setRegion(reg) {
+      selectedRegion = reg;
+      currentPage = 1;
+      loadSnapshots();
+    }
+
+    function goToPage(p) {
+      currentPage = Math.max(1, p);
+      loadSnapshots();
+    }
+
+    function changePageSize(sz) {
+      pageSize = Number(sz) || 20;
+      currentPage = 1;
+      loadSnapshots();
+    }
+
+    async function loadSummary() {
+      const res = await fetch('/dashboard/summary');
+      summaryData = await res.json();
+      renderSummary();
+    }
+
+    async function loadSnapshots() {
+      const url = '/dashboard/snapshots?region=' + encodeURIComponent(selectedRegion) +
+        '&page=' + currentPage + '&pageSize=' + pageSize;
+      const res = await fetch(url);
+      pageData = await res.json();
+      renderSnapshots();
+    }
+
+    async function refreshAll() {
       const btn = document.getElementById('btnRefresh');
       btn.disabled = true;
       try {
-        const res = await fetch('/dashboard/summary');
-        currentData = await res.json();
-        render();
+        await Promise.all([loadSummary(), loadSnapshots()]);
       } catch (err) {
         document.getElementById('actionStatus').textContent = 'Erro ao carregar dados: ' + err.message;
       } finally {
@@ -424,7 +764,7 @@ export function renderDashboardHtml(): string {
         });
         const data = await res.json();
         status.textContent = 'Verificacao concluida: status=' + data.status + ' | rotasAtivas=' + data.activeRoutesCount + ' | driftsAbertos=' + data.unresolvedDriftsCount;
-        await loadData();
+        await refreshAll();
       } catch (err) {
         status.textContent = 'Falha na verificacao: ' + err.message;
       } finally {
@@ -432,7 +772,7 @@ export function renderDashboardHtml(): string {
       }
     }
 
-    loadData();
+    refreshAll();
   </script>
 </body>
 </html>`;

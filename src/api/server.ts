@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { BrazilRegion, CabinClass, ProgramCode } from "@prisma/client";
 import Fastify from "fastify";
 import { z } from "zod";
@@ -6,7 +8,11 @@ import { detectAndQueueDeals } from "../services/deal-detector.js";
 import { publishNextQueuedAlert } from "../services/publisher.js";
 import { collectOfertaVoos, verifyAndHealRoutine } from "../services/routine-verifier.js";
 import { runScheduledScanBatch } from "../services/scheduler.js";
-import { getDashboardSummary, renderDashboardHtml } from "./dashboard.js";
+import {
+  getDashboardSummary,
+  getPaginatedSnapshots,
+  renderDashboardHtml,
+} from "./dashboard.js";
 
 const createRouteSchema = z.object({
   originIata: z.string().length(3).transform((s) => s.toUpperCase()),
@@ -39,6 +45,39 @@ export function buildServer() {
 
   app.get("/dashboard/summary", async () => {
     return getDashboardSummary();
+  });
+
+  app.get("/dashboard/snapshots", async (request) => {
+    const query = (request.query ?? {}) as {
+      region?: string;
+      page?: string;
+      pageSize?: string;
+    };
+    return getPaginatedSnapshots({
+      region: query.region,
+      page: query.page ? Number(query.page) : 1,
+      pageSize: query.pageSize ? Number(query.pageSize) : 20,
+    });
+  });
+
+  app.get("/assets/destinations/:filename", async (request, reply) => {
+    const { filename } = request.params as { filename: string };
+    if (!/^[A-Za-z0-9_-]{2,16}\.(png|jpe?g|webp)$/i.test(filename)) {
+      return reply.code(400).send({ error: "Nome de imagem invalido" });
+    }
+    const filePath = path.resolve(process.cwd(), "public", "destinations", filename);
+    try {
+      const content = await fs.readFile(filePath);
+      const ext = path.extname(filename).toLowerCase();
+      const mime =
+        ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+      return reply
+        .header("Cache-Control", "public, max-age=86400")
+        .type(mime)
+        .send(content);
+    } catch {
+      return reply.code(404).send({ error: "Imagem nao encontrada" });
+    }
   });
 
   app.get("/health", async () => {
