@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseLatamOfferCardText } from "../src/adapters/parse-utils.js";
+import {
+  calibrateCalendarPromoCandidates,
+  parseLatamCalendarDayLabel,
+  parseLatamOfferCardText,
+} from "../src/adapters/parse-utils.js";
 
 describe("LATAM Pass offer card parser", () => {
   it("parses direct and multi-stop LATAM Pass DOM flight cards accurately", () => {
@@ -89,5 +93,46 @@ describe("LATAM Pass offer card parser", () => {
       taxesBrl: 35.75,
       stops: 2,
     });
+  });
+
+  it("parses LATAM calendar aria-labels and expands promo dates across months", () => {
+    expect(
+      parseLatamCalendarDayLabel("quinta-feira, 7 de janeiro de 2027.  1.194,39 BRL."),
+    ).toEqual({ travelDate: "2027-01-07", priceBrl: 1194.39 });
+
+    expect(
+      parseLatamCalendarDayLabel("segunda-feira, 1 de março de 2027. 1.199,41 BRL."),
+    ).toEqual({ travelDate: "2027-03-01", priceBrl: 1199.41 });
+
+    const expanded = calibrateCalendarPromoCandidates({
+      reference: {
+        program: "LATAM_PASS",
+        airline: "LATAM Airlines Brasil",
+        cabin: "ECONOMICA",
+        direction: "OUTBOUND",
+        travelDate: "2027-01-17",
+        miles: 37386,
+        taxesBrl: 122.7,
+        stops: 1,
+        sourceMode: "OFFICIAL_DOM",
+      },
+      todayIso: "2026-12-01",
+      calendarDays: [
+        { travelDate: "2027-01-17", priceBrl: 1194.39 },
+        { travelDate: "2027-01-18", priceBrl: 1194.39 },
+        { travelDate: "2027-02-05", priceBrl: 2299.04 },
+        { travelDate: "2027-02-14", priceBrl: 1194.39 },
+        { travelDate: "2027-03-01", priceBrl: 1199.41 },
+      ],
+    });
+
+    expect(expanded.map((c) => c.travelDate)).toEqual([
+      "2027-01-17",
+      "2027-01-18",
+      "2027-02-14",
+      "2027-03-01",
+    ]);
+    expect(expanded[3]?.miles).toBe(37386);
+    expect(expanded[3]?.sourceMode).toBe("CALENDAR_TIER");
   });
 });

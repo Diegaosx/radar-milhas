@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { extractFaresFromJsonPayload } from "../src/adapters/parse-utils.js";
-import { evaluateRouteOpportunity } from "../src/services/deal-detector.js";
+import {
+  evaluateRouteOpportunity,
+  summarizeRouteProgramOffer,
+} from "../src/services/deal-detector.js";
 
 describe("deal-detector and payload normalization", () => {
   it("detects below-average deals and builds compressed outbound/inbound ranges", () => {
@@ -71,5 +74,43 @@ describe("deal-detector and payload normalization", () => {
       travelDate: "2027-03-08",
       miles: 20100,
     });
+  });
+
+  it("aggregates multi-month outbound and inbound windows within tolerance", () => {
+    const now = new Date("2026-12-01T12:00:00Z");
+    const summary = summarizeRouteProgramOffer({
+      routeId: "route-cnf-lim",
+      originIata: "CNF",
+      originCity: "Belo Horizonte",
+      destinationIata: "LIM",
+      destinationCity: "Lima",
+      destinationCountryFlag: "🇵🇪",
+      cabin: "ECONOMICA",
+      program: "LATAM_PASS",
+      defaultAirline: "LATAM",
+      milheiroBrl: 29.5,
+      snapshots: [
+        { direction: "OUTBOUND", travelDate: "2027-04-15", miles: 46000, airline: "LATAM", scrapedAt: now },
+        { direction: "OUTBOUND", travelDate: "2027-05-09", miles: 46500, airline: "LATAM", scrapedAt: now },
+        { direction: "OUTBOUND", travelDate: "2027-05-14", miles: 46000, airline: "LATAM", scrapedAt: now },
+        { direction: "OUTBOUND", travelDate: "2027-06-05", miles: 46000, airline: "LATAM", scrapedAt: now },
+        { direction: "OUTBOUND", travelDate: "2027-06-06", miles: 46200, airline: "LATAM", scrapedAt: now },
+        { direction: "OUTBOUND", travelDate: "2027-06-07", miles: 46000, airline: "LATAM", scrapedAt: now },
+        { direction: "OUTBOUND", travelDate: "2027-06-10", miles: 68000, airline: "LATAM", scrapedAt: now },
+        { direction: "INBOUND", travelDate: "2027-04-25", miles: 46000, airline: "LATAM", scrapedAt: now },
+        { direction: "INBOUND", travelDate: "2027-05-19", miles: 46000, airline: "LATAM", scrapedAt: now },
+        { direction: "INBOUND", travelDate: "2027-07-01", miles: 46400, airline: "LATAM", scrapedAt: now },
+      ],
+    });
+
+    expect(summary).not.toBeNull();
+    expect(summary?.outboundMiles).toBe(46000);
+    expect(summary?.inboundMiles).toBe(46000);
+    expect(summary?.outboundDatesCount).toBe(6);
+    expect(summary?.inboundDatesCount).toBe(3);
+    expect(summary?.outboundDatesText).toBe("Abr/27:15\nMai/27:09,14\nJun/27:05 a 07");
+    expect(summary?.inboundDatesText).toBe("Abr/27:25\nMai/27:19\nJul/27:01");
+    expect(summary?.isRoundTripComplete).toBe(true);
+    expect(summary?.totalRoundBrl).toBe(2714);
   });
 });

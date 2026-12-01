@@ -306,9 +306,26 @@ export function buildServer() {
     });
   });
 
-  app.get("/oferta-voos", async (request) => {
-    const query = (request.query ?? {}) as { limit?: string; origin?: string; destination?: string };
+  app.get("/oferta-voos", async (request, reply) => {
+    const query = (request.query ?? {}) as {
+      limit?: string;
+      origin?: string;
+      destination?: string;
+      program?: string;
+    };
     const take = Math.min(100, Math.max(1, Number(query.limit) || 50));
+    const requestedProgram = query.program?.toUpperCase();
+    if (
+      requestedProgram &&
+      requestedProgram !== "ALL" &&
+      !Object.values(ProgramCode).includes(requestedProgram as ProgramCode)
+    ) {
+      return reply.code(400).send({ error: "Programa invalido" });
+    }
+    const programFilter =
+      requestedProgram === "ALL"
+        ? {}
+        : { program: (requestedProgram as ProgramCode | undefined) ?? "LATAM_PASS" };
     const routeFilter =
       query.origin || query.destination
         ? {
@@ -321,7 +338,7 @@ export function buildServer() {
 
     const [snapshots, deals, activeRoutesCount] = await Promise.all([
       prisma.fareSnapshot.findMany({
-        where: { program: "LATAM_PASS", ...routeFilter },
+        where: { ...programFilter, ...routeFilter },
         select: {
           id: true,
           routeId: true,
@@ -353,7 +370,7 @@ export function buildServer() {
         take,
       }),
       prisma.dealAlert.findMany({
-        where: { program: "LATAM_PASS" },
+        where: programFilter,
         include: { route: true },
         orderBy: { createdAt: "desc" },
         take: 25,
@@ -363,7 +380,7 @@ export function buildServer() {
 
     return {
       ok: true,
-      program: "LATAM_PASS",
+      program: requestedProgram ?? "LATAM_PASS",
       snapshotsCount: snapshots.length,
       dealsCount: deals.length,
       activeRoutesCount,
@@ -374,6 +391,8 @@ export function buildServer() {
 
   app.post("/oferta-voos/collect", async (request) => {
     const body = (request.body ?? {}) as {
+      program?: ProgramCode;
+      airline?: string;
       originIata?: string;
       destinationIata?: string;
       outboundDate?: string;
@@ -388,6 +407,7 @@ export function buildServer() {
         seatsAvailable?: number | null;
         flightCode?: string | null;
         airline?: string;
+        sourceMode?: string;
       }>;
     };
     return collectOfertaVoos(body);

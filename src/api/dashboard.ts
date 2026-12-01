@@ -3,6 +3,10 @@ import path from "node:path";
 import { BrazilRegion, ProgramCode } from "@prisma/client";
 import { env } from "../config/env.js";
 import { prisma } from "../db/prisma.js";
+import {
+  type RouteProgramOfferSummary,
+  summarizeRouteProgramOffer,
+} from "../services/deal-detector.js";
 import { verifyAndHealRoutine } from "../services/routine-verifier.js";
 import {
   computeLegBrl,
@@ -45,61 +49,157 @@ function formatPtShortDate(isoDate: string): string {
   return `${months[mIdx] ?? parts[1]}/${yrShort}:${parts[2]}`;
 }
 
-function buildSnapshotView(
-  s: {
+function makeOfferKey(routeId: string, program: ProgramCode, cabin: "ECONOMICA" | "EXECUTIVA") {
+  return `${routeId}|${program}|${cabin}`;
+}
+
+interface SnapshotWithRoute {
+  id: string;
+  routeId: string;
+  program: ProgramCode;
+  airline: string;
+  cabin: "ECONOMICA" | "EXECUTIVA";
+  direction: "OUTBOUND" | "INBOUND";
+  travelDate: Date;
+  miles: number;
+  taxesBrl: unknown;
+  stops: number | null;
+  flightCode: string | null;
+  sourceMode: string;
+  scrapedAt: Date;
+  route: {
     id: string;
-    program: ProgramCode;
-    airline: string;
+    originIata: string;
+    originCity: string;
+    destinationIata: string;
+    destinationCity: string;
+    destinationCountryFlag: string;
+    region: BrazilRegion;
+    imageUrl: string | null;
     cabin: "ECONOMICA" | "EXECUTIVA";
-    direction: "OUTBOUND" | "INBOUND";
-    travelDate: Date;
-    miles: number;
-    taxesBrl: unknown;
-    stops: number | null;
-    flightCode: string | null;
-    sourceMode: string;
-    scrapedAt: Date;
-    route: {
-      originIata: string;
-      originCity: string;
-      destinationIata: string;
-      destinationCity: string;
-      destinationCountryFlag: string;
-      region: BrazilRegion;
-      imageUrl: string | null;
-    };
-  },
+  };
+}
+
+function aggregateOfferSummariesFromRows(
+  rows: SnapshotWithRoute[],
   milheiroByProgram: Map<ProgramCode, number>,
+): Map<string, { summary: RouteProgramOfferSummary; sample: SnapshotWithRoute }> {
+  const grouped = new Map<string, SnapshotWithRoute[]>();
+  for (const row of rows) {
+    const key = makeOfferKey(row.routeId, row.program, row.cabin);
+    const list = grouped.get(key) ?? [];
+    list.push(row);
+    grouped.set(key, list);
+  }
+
+  const result = new Map<string, { summary: RouteProgramOfferSummary; sample: SnapshotWithRoute }>();
+  for (const [key, groupRows] of grouped.entries()) {
+    const sample = groupRows[0];
+    const milheiroBrl = milheiroByProgram.get(sample.program) ?? 18;
+    const summary = summarizeRouteProgramOffer({
+      routeId: sample.routeId,
+      originIata: sample.route.originIata,
+      originCity: sample.route.originCity,
+      destinationIata: sample.route.destinationIata,
+      destinationCity: sample.route.destinationCity,
+      destinationCountryFlag: sample.route.destinationCountryFlag,
+      cabin: sample.cabin,
+      program: sample.program,
+      defaultAirline: sample.airline,
+      milheiroBrl,
+      snapshots: groupRows.map((r) => ({
+        direction: r.direction,
+        travelDate: r.travelDate.toISOString().slice(0, 10),
+        miles: r.miles,
+        airline: r.airline,
+        scrapedAt: r.scrapedAt,
+        taxesBrl: r.taxesBrl !== null && r.taxesBrl !== undefined ? Number(r.taxesBrl) : null,
+        flightCode: r.flightCode,
+      })),
+    });
+    if (summary) {
+      result.set(key, { summary, sample });
+    }
+  }
+  return result;
+}
+
+async function fetchOfferSummariesForRoutes(
+  routeIds: string[],
+  milheiroByProgram: Map<ProgramCode, number>,
+) {
+  if (routeIds.length === 0) {
+    return new Map<string, { summary: RouteProgramOfferSummary; sample: SnapshotWithRoute }>();
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const lookbackSince = new Date(Date.now() - 7 * 86_400_000);
+  const rows = await prisma.fareSnapshot.findMany({
+    where: {
+      routeId: { in: [...new Set(routeIds)] },
+      scrapedAt: { gte: lookbackSince },
+      travelDate: { gte: new Date(`${todayIso}T00:00:00.000Z`) },
+    },
+    include: { route: true },
+    orderBy: [{ miles: "asc" }, { scrapedAt: "desc" }],
+  });
+  return aggregateOfferSummariesFromRows(rows, milheiroByProgram);
+}
+
+function buildSnapshotView(
+  s: SnapshotWithRoute,
+  milheiroByProgram: Map<ProgramCode, number>,
+  offerSummary?: RouteProgramOfferSummary,
 ) {
   const milheiroBrl = milheiroByProgram.get(s.program) ?? 18;
   const taxesBrl = s.taxesBrl !== null && s.taxesBrl !== undefined ? Number(s.taxesBrl) : null;
   const legBrl = computeLegBrl(s.miles, milheiroBrl);
   const estimatedBrl = Number((legBrl + (taxesBrl ?? 0)).toFixed(2));
   const travelIso = s.travelDate.toISOString().slice(0, 10);
-  const outboundDatesText = formatPtShortDate(travelIso);
-  const inboundDatesText = outboundDatesText;
-  const imageUrl = resolveDestinationImageUrl(s.route.destinationIata, s.route.imageUrl);
+  const fallbackDateText = formatPtShortDate(travelIso);
 
-  const whatsappText = formatDealMessage({
-    cabin: s.cabin,
-    originCity: s.route.originCity,
-    originIata: s.route.originIata,
-    destinationCity: s.route.destinationCity,
-    destinationIata: s.route.destinationIata,
-    destinationCountryFlag: s.route.destinationCountryFlag,
-    airline: s.airline,
-    program: s.program,
-    outboundMiles: s.miles,
-    inboundMiles: s.miles,
-    outboundDatesText,
-    inboundDatesText,
-    milheiroBrl,
-    emitLinkUrl: env.EMIT_LINK_URL,
-    supportNote: env.SUPPORT_NOTE,
-  });
+  const outboundMiles = offerSummary ? offerSummary.outboundMiles : s.miles;
+  const inboundMiles = offerSummary?.inboundMiles ?? null;
+  const outboundDatesText = offerSummary
+    ? offerSummary.outboundDatesText
+    : s.direction === "OUTBOUND"
+      ? fallbackDateText
+      : "Aguardando coleta de ida";
+  const inboundDatesText = offerSummary
+    ? offerSummary.inboundDatesText
+    : s.direction === "INBOUND"
+      ? fallbackDateText
+      : "Aguardando coleta de volta";
+  const outboundBrl = offerSummary ? offerSummary.outboundBrl : legBrl;
+  const inboundBrl = offerSummary ? offerSummary.inboundBrl : s.direction === "INBOUND" ? legBrl : null;
+  const totalRoundBrl = offerSummary
+    ? offerSummary.totalRoundBrl
+    : Number((legBrl * 2).toFixed(2));
+  const isRoundTripComplete = offerSummary ? offerSummary.isRoundTripComplete : false;
+
+  const imageUrl = resolveDestinationImageUrl(s.route.destinationIata, s.route.imageUrl);
+  const whatsappText =
+    offerSummary?.formattedMessage ??
+    formatDealMessage({
+      cabin: s.cabin,
+      originCity: s.route.originCity,
+      originIata: s.route.originIata,
+      destinationCity: s.route.destinationCity,
+      destinationIata: s.route.destinationIata,
+      destinationCountryFlag: s.route.destinationCountryFlag,
+      airline: s.airline,
+      program: s.program,
+      outboundMiles,
+      inboundMiles: inboundMiles ?? outboundMiles,
+      outboundDatesText,
+      inboundDatesText,
+      milheiroBrl,
+      emitLinkUrl: env.EMIT_LINK_URL,
+      supportNote: env.SUPPORT_NOTE,
+    });
 
   return {
     id: s.id,
+    routeId: s.routeId,
     region: s.route.region,
     route: `${s.route.originIata} -> ${s.route.destinationIata}`,
     originIata: s.route.originIata,
@@ -110,12 +210,20 @@ function buildSnapshotView(
     imageUrl,
     program: s.program,
     programLabel: PROGRAM_DISPLAY[s.program],
-    airline: s.airline,
+    airline: offerSummary?.airline ?? s.airline,
     cabin: s.cabin,
     direction: s.direction,
     travelDate: travelIso,
     outboundDatesText,
     inboundDatesText,
+    outboundDatesCount: offerSummary ? offerSummary.outboundDatesCount : s.direction === "OUTBOUND" ? 1 : 0,
+    inboundDatesCount: offerSummary ? offerSummary.inboundDatesCount : s.direction === "INBOUND" ? 1 : 0,
+    isRoundTripComplete,
+    outboundMiles,
+    inboundMiles,
+    outboundBrl,
+    inboundBrl,
+    totalRoundBrl,
     flightCode: s.flightCode,
     miles: s.miles,
     milheiroBrl,
@@ -132,13 +240,15 @@ function buildSnapshotView(
 }
 
 /**
- * Aggregates KPIs, lowest fare per region (24h), program status, and deals for the dashboard.
+ * Aggregates KPIs, lowest fare per region (24h), multi-date route offers, program status, and deals.
  */
 export async function getDashboardSummary() {
   const since24h = new Date(Date.now() - 24 * 3_600_000);
+  const since7d = new Date(Date.now() - 7 * 86_400_000);
+  const todayIso = new Date().toISOString().slice(0, 10);
   const allRegions = Object.values(BrazilRegion);
 
-  const [routes, programs, deals, routine, ...regionBestRows] = await Promise.all([
+  const [routes, programs, deals, routine, recent7dRows, ...regionBestRows] = await Promise.all([
     prisma.monitoredRoute.findMany({
       where: { active: true },
       orderBy: [{ priority: "asc" }, { region: "asc" }, { destinationCity: "asc" }],
@@ -153,6 +263,14 @@ export async function getDashboardSummary() {
       take: 30,
     }),
     verifyAndHealRoutine({ live: false, readOnly: true }),
+    prisma.fareSnapshot.findMany({
+      where: {
+        scrapedAt: { gte: since7d },
+        travelDate: { gte: new Date(`${todayIso}T00:00:00.000Z`) },
+      },
+      include: { route: true },
+      orderBy: [{ miles: "asc" }, { scrapedAt: "desc" }],
+    }),
     ...allRegions.map((region) =>
       prisma.fareSnapshot.findFirst({
         where: {
@@ -169,14 +287,33 @@ export async function getDashboardSummary() {
     programs.map((p) => [p.program, Number(p.milheiroBrl)]),
   );
 
+  const aggregatedOffers = aggregateOfferSummariesFromRows(recent7dRows, milheiroByProgram);
+
   const bestByRegion = regionBestRows
     .filter((row): row is NonNullable<typeof row> => row !== null)
-    .map((row) => buildSnapshotView(row, milheiroByProgram));
+    .map((row) => {
+      const offer = aggregatedOffers.get(makeOfferKey(row.routeId, row.program, row.cabin))?.summary;
+      return buildSnapshotView(row, milheiroByProgram, offer);
+    });
+
+  const routeOffers = [...aggregatedOffers.values()]
+    .map(({ summary, sample }) => buildSnapshotView(sample, milheiroByProgram, summary))
+    .sort((a, b) => {
+      const aTotalDates = a.outboundDatesCount + a.inboundDatesCount;
+      const bTotalDates = b.outboundDatesCount + b.inboundDatesCount;
+      if (a.isRoundTripComplete !== b.isRoundTripComplete) {
+        return a.isRoundTripComplete ? -1 : 1;
+      }
+      if (bTotalDates !== aTotalDates) return bTotalDates - aTotalDates;
+      return a.totalRoundBrl - b.totalRoundBrl;
+    })
+    .slice(0, 30);
 
   return {
     generatedAt: new Date().toISOString(),
     routine,
     bestByRegion,
+    routeOffers,
     programs: programs.map((p) => ({
       program: p.program,
       displayName: p.displayName,
@@ -245,13 +382,24 @@ export async function getPaginatedSnapshots(params: {
     programs.map((p) => [p.program, Number(p.milheiroBrl)]),
   );
 
+  const aggregatedOffers = await fetchOfferSummariesForRoutes(
+    rows.map((r) => r.routeId),
+    milheiroByProgram,
+  );
+
   return {
     page,
     pageSize,
     total,
     totalPages,
     region: regionValid ?? "ALL",
-    items: rows.map((row) => buildSnapshotView(row, milheiroByProgram)),
+    items: rows.map((row) =>
+      buildSnapshotView(
+        row,
+        milheiroByProgram,
+        aggregatedOffers.get(makeOfferKey(row.routeId, row.program, row.cabin))?.summary,
+      ),
+    ),
   };
 }
 
@@ -491,6 +639,29 @@ export function renderDashboardHtml(): string {
 
     <div class="section">
       <div class="section-head">
+        <h2>Ofertas Multi-Datas por Rota (Ida e Volta)</h2>
+        <span class="sub">Meses e faixas promocionais consolidadas por rota e programa — clique para abrir o modelo WhatsApp</span>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Regiao</th>
+              <th>Rota</th>
+              <th>Programa</th>
+              <th>Ida / Volta (Milhas)</th>
+              <th>Datas de Ida</th>
+              <th>Datas de Volta</th>
+              <th>Total Ida+Volta</th>
+            </tr>
+          </thead>
+          <tbody id="routeOffersBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
         <h2>Voos coletados</h2>
         <div class="pills" id="regionPills"></div>
       </div>
@@ -723,17 +894,38 @@ export function renderDashboardHtml(): string {
         const imgHtml = item.imageUrl
           ? '<img class="region-thumb" src="' + esc(item.imageUrl) + '" alt="' + esc(item.destinationCity) + '" onerror="this.style.display=\\'none\\'" />'
           : '';
+        const dateBadgeText = item.inboundDatesCount > 0
+          ? item.outboundDatesCount + 'd ida • ' + item.inboundDatesCount + 'd volta'
+          : item.outboundDatesCount + 'd ida';
         return '<div class="region-card" onclick="openPreviewByKey(\\'best:' + reg + '\\')">' +
           imgHtml +
-          '<div style="display:flex;justify-content:space-between;align-items:center">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
             '<span class="badge ok">' + esc(REGION_LABELS[reg] || reg) + '</span>' +
-            '<span class="mono" style="font-size:12px;color:var(--muted)">' + esc(item.travelDate) + '</span>' +
+            '<span class="mono" style="font-size:11px;color:var(--muted)">' + esc(dateBadgeText) + '</span>' +
           '</div>' +
           '<div style="font-size:16px;font-weight:700;margin-top:8px">' + esc(item.route) + ' (' + esc(item.destinationCity) + ')</div>' +
-          '<div style="font-size:20px;font-weight:700;color:var(--accent);margin-top:4px">' + fmtMiles(item.miles) + ' milhas</div>' +
-          '<div class="sub">' + esc(item.programLabel) + ' • ' + esc(item.flightCode || '-') + ' • Taxas ' + fmtBrl(item.taxesBrl) + ' • Est. ' + fmtBrl(item.estimatedBrl) + '</div>' +
+          '<div style="font-size:20px;font-weight:700;color:var(--accent);margin-top:4px">' + fmtMiles(item.outboundMiles || item.miles) + ' milhas</div>' +
+          '<div class="sub">' + esc(item.programLabel) + ' • ' + esc(item.flightCode || '-') + ' • Est. ' + fmtBrl(item.estimatedBrl) + '</div>' +
         '</div>';
       }).join('');
+
+      const offers = d.routeOffers || [];
+      document.getElementById('routeOffersBody').innerHTML = offers.length
+        ? offers.map((o, idx) => {
+            const key = 'offer:' + idx;
+            itemStore.set(key, o);
+            const inMilesStr = o.inboundMiles ? fmtMiles(o.inboundMiles) : fmtMiles(o.outboundMiles) + ' (est.)';
+            return '<tr class="flight-row" onclick="openPreviewByKey(\\'' + key + '\\')">' +
+              '<td><span class="badge">' + esc(REGION_LABELS[o.region] || o.region) + '</span></td>' +
+              '<td class="mono">' + esc(o.route) + ' <span class="sub">(' + esc(o.destinationCity) + ')</span></td>' +
+              '<td>' + esc(o.programLabel) + '</td>' +
+              '<td><strong>' + fmtMiles(o.outboundMiles) + '</strong> / ' + esc(inMilesStr) + '</td>' +
+              '<td class="mono" style="font-size:12px;white-space:pre-line">' + esc(o.outboundDatesText) + '</td>' +
+              '<td class="mono" style="font-size:12px;white-space:pre-line">' + esc(o.inboundDatesText) + '</td>' +
+              '<td><strong>' + fmtBrl(o.totalRoundBrl) + '</strong> <span class="sub">+ txs</span></td>' +
+            '</tr>';
+          }).join('')
+        : '<tr><td colspan="7" class="empty">Nenhuma oferta consolidada disponivel ainda.</td></tr>';
 
       document.getElementById('programsBody').innerHTML = d.programs.map(p => {
         const badge = p.circuitOpenUntil
@@ -802,15 +994,27 @@ export function renderDashboardHtml(): string {
         '</div>';
     }
 
+    function formatMultilineHtml(txt) {
+      return esc(txt || '').replace(/\\n/g, '<br>');
+    }
+
     function openPreviewByKey(key) {
       const item = itemStore.get(key);
       if (!item) return;
       activeWhatsappText = item.whatsappText || '';
       const timeNow = new Date(item.scrapedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
-      const legBrlStr = Number(item.legBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const totalRoundBrl = Number(item.legBrl * 2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const outMiles = item.outboundMiles ?? item.miles;
+      const inMiles = item.inboundMiles ?? outMiles;
+      const outBrl = item.outboundBrl ?? item.legBrl;
+      const inBrl = item.inboundBrl ?? outBrl;
+      const totalBrl = item.totalRoundBrl ?? (outBrl + inBrl);
+      const outBrlStr = Number(outBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const inBrlStr = Number(inBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const totalRoundBrl = Number(totalBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const milheiroStr = Number(item.milheiroBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const milesStr = fmtMiles(item.miles);
+      const outMilesStr = fmtMiles(outMiles);
+      const inMilesStr = fmtMiles(inMiles);
+      const tripLabel = item.isRoundTripComplete ? 'Ida e Volta' : 'Ida e Volta (volta estimada pela ida)';
       const flag = item.destinationCountryFlag ? ' ' + esc(item.destinationCountryFlag) : '';
       const imgHtml = item.imageUrl
         ? '<img class="wa-photo" src="' + esc(item.imageUrl) + '" alt="' + esc(item.destinationCity) + '" onerror="this.style.display=\\'none\\'" />'
@@ -827,14 +1031,14 @@ export function renderDashboardHtml(): string {
           '<p>🗺️ <strong>Origem</strong> : ' + esc(item.originCity) + ' (' + esc(item.originIata) + ') ✈️ <strong>Destino</strong> : ' + esc(item.destinationCity) + ' (' + esc(item.destinationIata) + ')' + flag + '</p>' +
           '<p>🏢 <strong>Companhia Aérea</strong> : ' + esc(item.airline) + '<br>' +
           '🪙 <strong>Tipo de milhas</strong> : ' + esc(item.programLabel) + '<br>' +
-          '🔁 <strong>Tipo de viagem</strong> : Ida e Volta (simulação pelo trecho coletado)<br>' +
-          '💵 <strong>Valor por trecho</strong> : ' + esc(milesStr) + ' / ' + esc(milesStr) + ' Milhas ' + esc(item.programLabel) + ' + taxas' +
+          '🔁 <strong>Tipo de viagem</strong> : ' + tripLabel + '<br>' +
+          '💵 <strong>Valor por trecho</strong> : ' + esc(outMilesStr) + ' / ' + esc(inMilesStr) + ' Milhas ' + esc(item.programLabel) + ' + taxas' +
           (item.taxesBrl !== null ? ' (' + fmtBrl(item.taxesBrl) + ')' : '') + '</p>' +
-          '<p>📅 <strong>Datas de ida</strong> :<br>' + esc(item.outboundDatesText) + (item.flightCode ? ' (' + esc(item.flightCode) + ')' : '') + '</p>' +
-          '<p>📅 <strong>Datas de volta</strong> :<br>' + esc(item.inboundDatesText) + '</p>' +
+          '<p>📅 <strong>Datas de ida</strong> :<br>' + formatMultilineHtml(item.outboundDatesText) + '</p>' +
+          '<p>📅 <strong>Datas de volta</strong> :<br>' + formatMultilineHtml(item.inboundDatesText) + '</p>' +
           '<p>🤑 Média em dinheiro em nosso sistema de compra de milhas (' + esc(item.supportNote) + '):<br>' +
-          'Ida: ' + esc(milesStr) + ' x R$ ' + esc(milheiroStr) + ' = R$ ' + esc(legBrlStr) + ' + txs<br>' +
-          'Volta: ' + esc(milesStr) + ' x R$ ' + esc(milheiroStr) + ' = R$ ' + esc(legBrlStr) + ' + txs<br>' +
+          'Ida: ' + esc(outMilesStr) + ' x R$ ' + esc(milheiroStr) + ' = R$ ' + esc(outBrlStr) + ' + txs<br>' +
+          'Volta: ' + esc(inMilesStr) + ' x R$ ' + esc(milheiroStr) + ' = R$ ' + esc(inBrlStr) + ' + txs<br>' +
           '💲 <strong>Total Ida e Volta</strong>: R$ ' + esc(totalRoundBrl) + ' + txs</p>' +
           '<p>⭐ Quer emitir HOJE com praticidade e agilidade?<br>' +
           '👇 Preencha seu pedido aqui:<br>' +

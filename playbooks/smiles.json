@@ -4,6 +4,9 @@
       "/login",
       "sso.smiles"
     ],
+    "errorTextIncludes": [
+      "Não encontramos nenhum resultado"
+    ],
     "antiBotTextIncludes": [
       "Access Denied",
       "captcha",
@@ -14,14 +17,11 @@
     "expiredTextIncludes": [
       "Sua busca expirou",
       "Refazer a busca"
-    ],
-    "errorTextIncludes": [
-      "Não encontramos nenhum resultado"
     ]
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 8,
+  "version": 11,
   "batchSteps": [
     {
       "id": "select-roundtrip",
@@ -42,8 +42,20 @@
       "action": "fill",
       "locators": [
         {
-          "strategy": "ariaLabel",
-          "value": "Origem"
+          "value": "Origem",
+          "strategy": "ariaLabel"
+        },
+        {
+          "value": "Origem",
+          "strategy": "ariaLabel"
+        },
+        {
+          "value": "Origem",
+          "strategy": "ariaLabel"
+        },
+        {
+          "value": "Origem",
+          "strategy": "ariaLabel"
         },
         {
           "value": "Origem",

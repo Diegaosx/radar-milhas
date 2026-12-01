@@ -6,7 +6,9 @@ import { loadPlaybook } from "../engine/playbook-store.js";
 import { PlaybookRunner } from "../engine/playbook-runner.js";
 import {
   buildScanTemplateVars,
+  calibrateCalendarPromoCandidates,
   extractFaresFromJsonPayload,
+  parseLatamCalendarDayLabel,
   parseLatamOfferCardText,
   parsePtBrDecimal,
   parsePtBrInteger,
@@ -156,7 +158,56 @@ export class LatamPassAdapter extends PlaybookProgramAdapter {
       });
       if (parsed) candidates.push(parsed);
     }
-    return candidates;
+
+    if (candidates.length === 0) return candidates;
+    const reference = candidates.reduce((best, cur) => (cur.miles < best.miles ? cur : best));
+    const calendarDays = await this.extractOpenCalendarDays(output.finalPage);
+    if (calendarDays.length === 0) return candidates;
+
+    const calibrated = calibrateCalendarPromoCandidates({
+      reference,
+      calendarDays,
+    });
+    const extraCalendarDays = calibrated.filter((c) => c.travelDate !== reference.travelDate);
+    return [...candidates, ...extraCalendarDays];
+  }
+
+  private async extractOpenCalendarDays(
+    page: Page,
+  ): Promise<Array<{ travelDate: string; priceBrl: number }>> {
+    const collected = new Map<string, number>();
+    try {
+      const updBtn = page.locator("button:has-text('Atualizar busca')").first();
+      if ((await updBtn.count()) === 0) return [];
+      await updBtn.click({ timeout: 3000 });
+      await page.waitForTimeout(800);
+
+      const idaInp = page
+        .locator("input[aria-label*='Escolha a data de ida']")
+        .first();
+      if ((await idaInp.count()) === 0) return [];
+      await idaInp.click({ timeout: 3000 });
+      await page.waitForTimeout(1000);
+
+      for (let swipe = 0; swipe < 5; swipe += 1) {
+        const labels = await page
+          .locator("button[aria-label*='BRL']")
+          .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? ""))
+          .catch(() => [] as string[]);
+        for (const lbl of labels) {
+          const parsed = parseLatamCalendarDayLabel(lbl);
+          if (parsed) collected.set(parsed.travelDate, parsed.priceBrl);
+        }
+        if (swipe === 4) break;
+        const nextBtn = page.locator("button[aria-label='Avança ao mês seguinte']").first();
+        if ((await nextBtn.count()) === 0) break;
+        await nextBtn.click({ timeout: 2500 });
+        await page.waitForTimeout(700);
+      }
+    } catch {
+      // Calendar drawer is optional enrichment; keep single-day offer candidates cleanly
+    }
+    return [...collected.entries()].map(([travelDate, priceBrl]) => ({ travelDate, priceBrl }));
   }
 
   protected async extractFromDom(req: ScanRequest, page: Page): Promise<FareCandidate[]> {

@@ -191,3 +191,87 @@ function normalizeIsoDateMaybe(value: unknown): string | null {
   const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
   return isoMatch ? isoMatch[1] : null;
 }
+
+const PT_CAL_MONTH_MAP: Record<string, number> = {
+  janeiro: 1,
+  fevereiro: 2,
+  "março": 3,
+  marco: 3,
+  abril: 4,
+  maio: 5,
+  junho: 6,
+  julho: 7,
+  agosto: 8,
+  setembro: 9,
+  outubro: 10,
+  novembro: 11,
+  dezembro: 12,
+};
+
+/**
+ * Parses LATAM calendar aria-label such as
+ * "quinta-feira, 7 de janeiro de 2027.  1.194,39 BRL." into ISO date + BRL cash price.
+ */
+export function parseLatamCalendarDayLabel(
+  ariaLabel: string,
+): { travelDate: string; priceBrl: number } | null {
+  const m = /(\d{1,2})\s+de\s+([a-zç]+)\s+de\s+(202\d)\.\s*([\d.,]+)\s*BRL/i.exec(
+    ariaLabel.replace(/\u00a0/g, " "),
+  );
+  if (!m) return null;
+  const day = Number.parseInt(m[1], 10);
+  const month = PT_CAL_MONTH_MAP[m[2].toLowerCase()];
+  const year = Number.parseInt(m[3], 10);
+  const priceBrl = parsePtBrDecimal(m[4]);
+  if (!month || !Number.isFinite(day) || day < 1 || day > 31 || !priceBrl || priceBrl <= 0) {
+    return null;
+  }
+  return {
+    travelDate: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    priceBrl,
+  };
+}
+
+/**
+ * Expands a verified reference FareCandidate across multiple months using LATAM's calendar
+ * price grid ("Menor tarifa" tier within toleranceRatio of the monthly floor).
+ */
+export function calibrateCalendarPromoCandidates(params: {
+  reference: FareCandidate;
+  calendarDays: Array<{ travelDate: string; priceBrl: number }>;
+  todayIso?: string;
+  tierBandPct?: number;
+}): FareCandidate[] {
+  const today = params.todayIso ?? new Date().toISOString().slice(0, 10);
+  const tierBandPct = params.tierBandPct ?? 0.18;
+  const futureDays = params.calendarDays
+    .filter((d) => d.travelDate >= today && d.priceBrl > 0)
+    .sort((a, b) => a.travelDate.localeCompare(b.travelDate));
+
+  if (futureDays.length === 0) return [params.reference];
+
+  const byDate = new Map<string, number>();
+  for (const d of futureDays) byDate.set(d.travelDate, d.priceBrl);
+
+  const minBrl = Math.min(...byDate.values());
+  const refBrl = byDate.get(params.reference.travelDate) ?? minBrl;
+  const ceilingBrl = minBrl * (1 + tierBandPct);
+
+  const results: FareCandidate[] = [params.reference];
+  for (const [iso, dayBrl] of byDate.entries()) {
+    if (iso === params.reference.travelDate) continue;
+    if (dayBrl > ceilingBrl) continue;
+    const relDiff = Math.abs(dayBrl - refBrl) / Math.max(refBrl, 1);
+    const estMiles =
+      relDiff <= 0.02
+        ? params.reference.miles
+        : Math.round(params.reference.miles * (dayBrl / Math.max(refBrl, 1)));
+    results.push({
+      ...params.reference,
+      travelDate: iso,
+      miles: estMiles,
+      sourceMode: "CALENDAR_TIER",
+    });
+  }
+  return results;
+}

@@ -1,4 +1,5 @@
-import type { CabinClass, LegDirection, ProgramCode } from "@prisma/client";
+import { type CabinClass, type LegDirection, ProgramCode } from "@prisma/client";
+import type { ProgramScraperAdapter } from "../adapters/base-adapter.js";
 import {
   EconomilhaAdapter,
   LatamPassAdapter,
@@ -8,7 +9,7 @@ import {
 import { prisma } from "../db/prisma.js";
 import { ScraperAdapterError, type FareCandidate } from "../types/domain.js";
 import { addDaysIso } from "./date-ranges.js";
-import { detectAndQueueDeals } from "./deal-detector.js";
+import { detectAndQueueDeals, summarizeRouteProgramOffer } from "./deal-detector.js";
 
 export interface ProgramHealthInput {
   program: ProgramCode;
@@ -74,7 +75,16 @@ export function assessRoutineHealth(params: {
   };
 }
 
+const DEFAULT_AIRLINE_BY_PROGRAM: Record<ProgramCode, string> = {
+  LATAM_PASS: "LATAM",
+  SMILES: "GOL",
+  TUDOAZUL: "Azul",
+  ECONOMILHA: "EconoMilha",
+};
+
 export async function collectOfertaVoos(input?: {
+  program?: ProgramCode;
+  airline?: string;
   originIata?: string;
   destinationIata?: string;
   outboundDate?: string;
@@ -89,8 +99,14 @@ export async function collectOfertaVoos(input?: {
     seatsAvailable?: number | null;
     flightCode?: string | null;
     airline?: string;
+    sourceMode?: string;
   }>;
 }) {
+  const program: ProgramCode =
+    input?.program && Object.values(ProgramCode).includes(input.program)
+      ? input.program
+      : "LATAM_PASS";
+  const defaultAirline = input?.airline ?? DEFAULT_AIRLINE_BY_PROGRAM[program];
   const cabin = input?.cabin ?? "ECONOMICA";
   const defaultOut = addDaysIso(new Date().toISOString().slice(0, 10), 21);
   const defaultIn = addDaysIso(defaultOut, 6);
@@ -131,23 +147,30 @@ export async function collectOfertaVoos(input?: {
   let durationMs = 0;
 
   if (input?.candidates && input.candidates.length > 0) {
-    normalizedCandidates = input.candidates.map((c) => ({
-      program: "LATAM_PASS",
-      airline: c.airline ?? "LATAM",
-      cabin,
-      direction: c.direction ?? "OUTBOUND",
-      travelDate: c.travelDate ?? outboundDate,
-      miles: c.miles,
-      taxesBrl: c.taxesBrl ?? null,
-      stops: c.stops ?? null,
-      seatsAvailable: c.seatsAvailable ?? null,
-      flightCode: c.flightCode ?? null,
-      sourceMode: "OFFICIAL_DOM",
-    }));
+    normalizedCandidates = input.candidates
+      .filter((c) => Number.isFinite(c.miles) && c.miles >= 100)
+      .map((c) => ({
+        program,
+        airline: c.airline ?? defaultAirline,
+        cabin,
+        direction: c.direction ?? "OUTBOUND",
+        travelDate: c.travelDate ?? outboundDate,
+        miles: Math.round(c.miles),
+        taxesBrl: c.taxesBrl ?? null,
+        stops: c.stops ?? null,
+        seatsAvailable: c.seatsAvailable ?? null,
+        flightCode: c.flightCode ?? null,
+        sourceMode: c.sourceMode ?? "OFFICIAL_DOM",
+      }));
   } else {
-    const adapter = new LatamPassAdapter();
+    const adapters: Record<ProgramCode, ProgramScraperAdapter> = {
+      LATAM_PASS: new LatamPassAdapter(),
+      SMILES: new SmilesAdapter(),
+      TUDOAZUL: new TudoAzulAdapter(),
+      ECONOMILHA: new EconomilhaAdapter(),
+    };
     try {
-      const scanResult = await adapter.scan({
+      const scanResult = await adapters[program].scan({
         routeId: targetRoute.id,
         originIata: targetRoute.originIata,
         originCity: targetRoute.originCity,
@@ -165,11 +188,12 @@ export async function collectOfertaVoos(input?: {
       const kind = err instanceof ScraperAdapterError ? err.kind : "UNKNOWN";
       const message = err instanceof Error ? err.message : String(err);
       await prisma.programConfig.updateMany({
-        where: { program: "LATAM_PASS" },
+        where: { program },
         data: { failureCount: { increment: 1 }, lastError: `${kind}: ${message}` },
       });
       return {
         ok: false,
+        program,
         route: `${targetRoute.originIata}->${targetRoute.destinationIata}`,
         outboundDate,
         inboundDate,
@@ -180,23 +204,55 @@ export async function collectOfertaVoos(input?: {
     }
   }
 
+  let insertedCount = 0;
   if (normalizedCandidates.length > 0) {
-    await prisma.fareSnapshot.createMany({
-      data: normalizedCandidates.map((c) => ({
+    const dedupSince = new Date(Date.now() - 6 * 3_600_000);
+    const existingRecent = await prisma.fareSnapshot.findMany({
+      where: {
         routeId: targetRoute.id,
-        program: c.program,
-        airline: c.airline,
-        cabin: c.cabin,
-        direction: c.direction,
-        travelDate: new Date(`${c.travelDate}T00:00:00.000Z`),
-        miles: c.miles,
-        taxesBrl: c.taxesBrl ?? null,
-        stops: c.stops ?? null,
-        seatsAvailable: c.seatsAvailable ?? null,
-        flightCode: c.flightCode ?? null,
-        sourceMode: c.sourceMode,
-      })),
+        program,
+        cabin,
+        scrapedAt: { gte: dedupSince },
+      },
+      select: {
+        direction: true,
+        travelDate: true,
+        miles: true,
+        flightCode: true,
+      },
     });
+    const seen = new Set(
+      existingRecent.map(
+        (r) => `${r.direction}|${r.travelDate.toISOString().slice(0, 10)}|${r.miles}|${r.flightCode ?? ""}`,
+      ),
+    );
+
+    const toInsert = normalizedCandidates.filter((c) => {
+      const key = `${c.direction}|${c.travelDate}|${c.miles}|${c.flightCode ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    if (toInsert.length > 0) {
+      await prisma.fareSnapshot.createMany({
+        data: toInsert.map((c) => ({
+          routeId: targetRoute.id,
+          program: c.program,
+          airline: c.airline,
+          cabin: c.cabin,
+          direction: c.direction,
+          travelDate: new Date(`${c.travelDate}T00:00:00.000Z`),
+          miles: c.miles,
+          taxesBrl: c.taxesBrl ?? null,
+          stops: c.stops ?? null,
+          seatsAvailable: c.seatsAvailable ?? null,
+          flightCode: c.flightCode ?? null,
+          sourceMode: c.sourceMode,
+        })),
+      });
+      insertedCount = toInsert.length;
+    }
   }
 
   await prisma.monitoredRoute.update({
@@ -204,8 +260,9 @@ export async function collectOfertaVoos(input?: {
     data: { lastScannedAt: new Date() },
   });
 
+  const progConfig = await prisma.programConfig.findUnique({ where: { program } });
   await prisma.programConfig.updateMany({
-    where: { program: "LATAM_PASS" },
+    where: { program },
     data: {
       failureCount: 0,
       circuitOpenUntil: null,
@@ -214,15 +271,64 @@ export async function collectOfertaVoos(input?: {
     },
   });
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const lookbackSince = new Date(Date.now() - 7 * 86_400_000);
+  const recentSnapshots = await prisma.fareSnapshot.findMany({
+    where: {
+      routeId: targetRoute.id,
+      program,
+      cabin,
+      scrapedAt: { gte: lookbackSince },
+      travelDate: { gte: new Date(`${todayIso}T00:00:00.000Z`) },
+    },
+    orderBy: { scrapedAt: "asc" },
+  });
+
+  const offerSummary = summarizeRouteProgramOffer({
+    routeId: targetRoute.id,
+    originIata: targetRoute.originIata,
+    originCity: targetRoute.originCity,
+    destinationIata: targetRoute.destinationIata,
+    destinationCity: targetRoute.destinationCity,
+    destinationCountryFlag: targetRoute.destinationCountryFlag,
+    cabin,
+    program,
+    defaultAirline: progConfig?.airlineName ?? defaultAirline,
+    milheiroBrl: progConfig ? Number(progConfig.milheiroBrl) : program === "LATAM_PASS" ? 29.5 : 18.0,
+    snapshots: recentSnapshots.map((r) => ({
+      direction: r.direction,
+      travelDate: r.travelDate.toISOString().slice(0, 10),
+      miles: r.miles,
+      airline: r.airline,
+      scrapedAt: r.scrapedAt,
+      taxesBrl: r.taxesBrl !== null && r.taxesBrl !== undefined ? Number(r.taxesBrl) : null,
+      flightCode: r.flightCode,
+    })),
+  });
+
   const detectSummary = await detectAndQueueDeals();
   return {
     ok: true,
+    program,
     route: `${targetRoute.originIata}->${targetRoute.destinationIata}`,
     outboundDate,
     inboundDate,
     collectedCount: normalizedCandidates.length,
+    insertedCount,
     healedPlaybook,
     durationMs,
+    offerSummary: offerSummary
+      ? {
+          outboundMiles: offerSummary.outboundMiles,
+          inboundMiles: offerSummary.inboundMiles,
+          outboundDatesCount: offerSummary.outboundDatesCount,
+          inboundDatesCount: offerSummary.inboundDatesCount,
+          outboundDatesText: offerSummary.outboundDatesText,
+          inboundDatesText: offerSummary.inboundDatesText,
+          totalRoundBrl: offerSummary.totalRoundBrl,
+          isRoundTripComplete: offerSummary.isRoundTripComplete,
+        }
+      : null,
     candidates: normalizedCandidates.slice(0, 15),
     detectSummary,
   };

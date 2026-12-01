@@ -11,9 +11,11 @@ export interface SnapshotPoint {
   miles: number;
   airline: string;
   scrapedAt: Date;
+  taxesBrl?: number | null;
+  flightCode?: string | null;
 }
 
-export interface RouteEvaluationInput {
+export interface RouteOfferSummaryInput {
   routeId: string;
   originIata: string;
   originCity: string;
@@ -24,13 +26,42 @@ export interface RouteEvaluationInput {
   program: ProgramCode;
   defaultAirline: string;
   milheiroBrl: number;
+  snapshots: SnapshotPoint[];
+  tolerancePct?: number; // e.g., 0.03 allows grouping dates within 3% of floor
+  emitLinkUrl?: string;
+  supportNote?: string;
+}
+
+export interface RouteEvaluationInput extends RouteOfferSummaryInput {
   maxTargetOutboundMiles?: number | null;
   maxTargetInboundMiles?: number | null;
   minDiscountPct: number;
-  snapshots: SnapshotPoint[];
-  tolerancePct?: number; // e.g., 0.02 allows grouping dates within 2% of floor
-  emitLinkUrl?: string;
-  supportNote?: string;
+}
+
+export interface RouteProgramOfferSummary {
+  routeId: string;
+  program: ProgramCode;
+  airline: string;
+  cabin: CabinClass;
+  outboundMiles: number;
+  inboundMiles: number | null;
+  outboundDates: string[];
+  inboundDates: string[];
+  outboundDatesCount: number;
+  inboundDatesCount: number;
+  outboundDatesText: string;
+  inboundDatesText: string;
+  milheiroBrl: number;
+  outboundBrl: number;
+  inboundBrl: number | null;
+  totalRoundBrl: number;
+  outboundTaxesBrl: number | null;
+  inboundTaxesBrl: number | null;
+  discountPctVsAvg: number | null;
+  isRoundTripComplete: boolean;
+  latestScrapedAt: Date;
+  flightCode: string | null;
+  formattedMessage: string;
 }
 
 export interface EvaluatedDeal {
@@ -65,7 +96,11 @@ function summarizeLatestByDate(
   for (const row of dirRows) {
     sum += row.miles;
     const prev = latestByDate.get(row.travelDate);
-    if (!prev || row.scrapedAt > prev.scrapedAt || (row.scrapedAt.getTime() === prev.scrapedAt.getTime() && row.miles < prev.miles)) {
+    if (
+      !prev ||
+      row.scrapedAt > prev.scrapedAt ||
+      (row.scrapedAt.getTime() === prev.scrapedAt.getTime() && row.miles < prev.miles)
+    ) {
       latestByDate.set(row.travelDate, row);
     }
   }
@@ -79,7 +114,7 @@ function summarizeLatestByDate(
 function pickPromoDates(
   latestByDate: Map<string, SnapshotPoint>,
   tolerancePct: number,
-): { minMiles: number; dates: string[]; airline: string } | null {
+): { minPoint: SnapshotPoint; dates: string[] } | null {
   if (latestByDate.size === 0) return null;
 
   let minPoint: SnapshotPoint | null = null;
@@ -99,64 +134,61 @@ function pickPromoDates(
   }
 
   return {
-    minMiles: minPoint.miles,
+    minPoint,
     dates: dates.sort(),
-    airline: minPoint.airline,
   };
 }
 
-export function evaluateRouteOpportunity(input: RouteEvaluationInput): EvaluatedDeal | null {
-  const tolerancePct = input.tolerancePct ?? 0.01;
+/**
+ * Aggregates promotional outbound and inbound date windows for one route/program/cabin.
+ */
+export function summarizeRouteProgramOffer(
+  input: RouteOfferSummaryInput,
+): RouteProgramOfferSummary | null {
+  const tolerancePct = input.tolerancePct ?? 0.03;
   const outboundSummary = summarizeLatestByDate(input.snapshots, "OUTBOUND");
   const inboundSummary = summarizeLatestByDate(input.snapshots, "INBOUND");
 
   const outPromo = pickPromoDates(outboundSummary.latestByDate, tolerancePct);
   const inPromo = pickPromoDates(inboundSummary.latestByDate, tolerancePct);
-  if (!outPromo || !inPromo) return null;
+  if (!outPromo && !inPromo) return null;
+
+  const primaryPromo = outPromo ?? inPromo!;
+  const effectiveOut = outPromo ?? primaryPromo;
+  const outboundDates = outPromo ? outPromo.dates : [];
+  const inboundDates = inPromo ? inPromo.dates : [];
+  const outboundDatesText = outPromo
+    ? compressPromotionalDates(outboundDates)
+    : "Aguardando coleta de ida";
+  const inboundDatesText = inPromo
+    ? compressPromotionalDates(inboundDates)
+    : "Aguardando coleta de volta";
+
+  const outboundMiles = effectiveOut.minPoint.miles;
+  const inboundMiles = inPromo ? inPromo.minPoint.miles : null;
+  const effectiveInboundMiles = inboundMiles ?? outboundMiles;
+
+  const outboundBrl = computeLegBrl(outboundMiles, input.milheiroBrl);
+  const inboundBrl = inPromo ? computeLegBrl(effectiveInboundMiles, input.milheiroBrl) : null;
+  const totalRoundBrl = Number((outboundBrl + (inboundBrl ?? outboundBrl)).toFixed(2));
 
   const avgCombined =
     outboundSummary.avgMiles && inboundSummary.avgMiles
       ? outboundSummary.avgMiles + inboundSummary.avgMiles
       : null;
-  const currentCombined = outPromo.minMiles + inPromo.minMiles;
-
   const discountPctVsAvg =
-    avgCombined && avgCombined > 0
-      ? Number((((avgCombined - currentCombined) / avgCombined) * 100).toFixed(2))
+    outPromo && inPromo && avgCombined && avgCombined > 0
+      ? Number(
+          (((avgCombined - (outboundMiles + effectiveInboundMiles)) / avgCombined) * 100).toFixed(2),
+        )
       : null;
 
-  const hitsOutboundTarget =
-    input.maxTargetOutboundMiles != null && outPromo.minMiles <= input.maxTargetOutboundMiles;
-  const hitsInboundTarget =
-    input.maxTargetInboundMiles != null && inPromo.minMiles <= input.maxTargetInboundMiles;
-  const hitsTarget = hitsOutboundTarget && hitsInboundTarget;
-  const hitsDiscount =
-    discountPctVsAvg != null && discountPctVsAvg >= input.minDiscountPct;
-
-  if (!hitsTarget && !hitsDiscount) {
-    return null;
+  let latestScrapedAt = primaryPromo.minPoint.scrapedAt;
+  for (const s of input.snapshots) {
+    if (s.scrapedAt > latestScrapedAt) latestScrapedAt = s.scrapedAt;
   }
 
-  const outboundDatesText = compressPromotionalDates(outPromo.dates);
-  const inboundDatesText = compressPromotionalDates(inPromo.dates);
-  if (!outboundDatesText || !inboundDatesText) return null;
-
-  const airline = outPromo.airline || input.defaultAirline;
-  const outboundBrl = computeLegBrl(outPromo.minMiles, input.milheiroBrl);
-  const inboundBrl = computeLegBrl(inPromo.minMiles, input.milheiroBrl);
-  const totalBrl = Number((outboundBrl + inboundBrl).toFixed(2));
-
-  const dedupSource = [
-    input.routeId,
-    input.program,
-    input.cabin,
-    outPromo.minMiles,
-    inPromo.minMiles,
-    outboundDatesText,
-    inboundDatesText,
-  ].join("|");
-  const dedupHash = crypto.createHash("sha256").update(dedupSource).digest("hex");
-
+  const airline = primaryPromo.minPoint.airline || input.defaultAirline;
   const formattedMessage = formatDealMessage({
     cabin: input.cabin,
     originCity: input.originCity,
@@ -166,8 +198,8 @@ export function evaluateRouteOpportunity(input: RouteEvaluationInput): Evaluated
     destinationCountryFlag: input.destinationCountryFlag,
     airline,
     program: input.program,
-    outboundMiles: outPromo.minMiles,
-    inboundMiles: inPromo.minMiles,
+    outboundMiles,
+    inboundMiles: effectiveInboundMiles,
     outboundDatesText,
     inboundDatesText,
     milheiroBrl: input.milheiroBrl,
@@ -180,17 +212,73 @@ export function evaluateRouteOpportunity(input: RouteEvaluationInput): Evaluated
     program: input.program,
     airline,
     cabin: input.cabin,
-    outboundMiles: outPromo.minMiles,
-    inboundMiles: inPromo.minMiles,
+    outboundMiles,
+    inboundMiles,
+    outboundDates,
+    inboundDates,
+    outboundDatesCount: outboundDates.length,
+    inboundDatesCount: inboundDates.length,
     outboundDatesText,
     inboundDatesText,
     milheiroBrl: input.milheiroBrl,
     outboundBrl,
     inboundBrl,
-    totalBrl,
+    totalRoundBrl,
+    outboundTaxesBrl: outPromo?.minPoint.taxesBrl ?? null,
+    inboundTaxesBrl: inPromo?.minPoint.taxesBrl ?? null,
     discountPctVsAvg,
-    dedupHash,
+    isRoundTripComplete: Boolean(outPromo && inPromo),
+    latestScrapedAt,
+    flightCode: outPromo?.minPoint.flightCode ?? inPromo?.minPoint.flightCode ?? null,
     formattedMessage,
+  };
+}
+
+export function evaluateRouteOpportunity(input: RouteEvaluationInput): EvaluatedDeal | null {
+  const summary = summarizeRouteProgramOffer(input);
+  if (!summary || !summary.isRoundTripComplete || summary.inboundMiles === null) {
+    return null;
+  }
+
+  const hitsOutboundTarget =
+    input.maxTargetOutboundMiles != null && summary.outboundMiles <= input.maxTargetOutboundMiles;
+  const hitsInboundTarget =
+    input.maxTargetInboundMiles != null && summary.inboundMiles <= input.maxTargetInboundMiles;
+  const hitsTarget = hitsOutboundTarget && hitsInboundTarget;
+  const hitsDiscount =
+    summary.discountPctVsAvg != null && summary.discountPctVsAvg >= input.minDiscountPct;
+
+  if (!hitsTarget && !hitsDiscount) {
+    return null;
+  }
+
+  const dedupSource = [
+    input.routeId,
+    input.program,
+    input.cabin,
+    summary.outboundMiles,
+    summary.inboundMiles,
+    summary.outboundDatesText,
+    summary.inboundDatesText,
+  ].join("|");
+  const dedupHash = crypto.createHash("sha256").update(dedupSource).digest("hex");
+
+  return {
+    routeId: input.routeId,
+    program: input.program,
+    airline: summary.airline,
+    cabin: input.cabin,
+    outboundMiles: summary.outboundMiles,
+    inboundMiles: summary.inboundMiles,
+    outboundDatesText: summary.outboundDatesText,
+    inboundDatesText: summary.inboundDatesText,
+    milheiroBrl: summary.milheiroBrl,
+    outboundBrl: summary.outboundBrl,
+    inboundBrl: summary.inboundBrl ?? summary.outboundBrl,
+    totalBrl: summary.totalRoundBrl,
+    discountPctVsAvg: summary.discountPctVsAvg,
+    dedupHash,
+    formattedMessage: summary.formattedMessage,
   };
 }
 
