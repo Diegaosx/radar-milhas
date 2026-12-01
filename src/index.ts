@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { disconnectPrisma } from "./db/prisma.js";
 import { detectAndQueueDeals } from "./services/deal-detector.js";
 import { publishNextQueuedAlert } from "./services/publisher.js";
+import { verifyAndHealRoutine } from "./services/routine-verifier.js";
 import { runScheduledScanBatch } from "./services/scheduler.js";
 
 async function main() {
@@ -12,10 +13,16 @@ async function main() {
   server.log.info(`Radar Milhas online em http://${env.HOST}:${env.PORT}`);
 
   const scanTimer = setInterval(() => {
-    runScheduledScanBatch({ routeLimit: 5, includeFallbackOnFailure: true }).catch((err) => {
+    runScheduledScanBatch({ routeLimit: 5, includeFallbackOnFailure: false }).catch((err) => {
       server.log.error(err, "Falha no ciclo agendado de coleta");
     });
   }, env.SCAN_INTERVAL_MINUTES * 60_000);
+
+  const verifyTimer = setInterval(() => {
+    verifyAndHealRoutine({ live: false }).catch((err) => {
+      server.log.error(err, "Falha na rotina de verificacao e auto-cura");
+    });
+  }, env.VERIFY_INTERVAL_MINUTES * 60_000);
 
   const detectTimer = setInterval(() => {
     detectAndQueueDeals().catch((err) => {
@@ -31,6 +38,7 @@ async function main() {
 
   const shutdown = async () => {
     clearInterval(scanTimer);
+    clearInterval(verifyTimer);
     clearInterval(detectTimer);
     clearInterval(publishTimer);
     await server.close();

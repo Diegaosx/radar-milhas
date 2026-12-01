@@ -14,11 +14,14 @@
     "expiredTextIncludes": [
       "Sua busca expirou",
       "Refazer a busca"
+    ],
+    "errorTextIncludes": [
+      "Não encontramos nenhum resultado"
     ]
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 5,
+  "version": 8,
   "batchSteps": [
     {
       "id": "select-roundtrip",
@@ -41,6 +44,14 @@
         {
           "strategy": "ariaLabel",
           "value": "Origem"
+        },
+        {
+          "value": "Origem",
+          "strategy": "ariaLabel"
+        },
+        {
+          "value": "Origem",
+          "strategy": "ariaLabel"
         },
         {
           "value": "#inp_flightOrigin_1",

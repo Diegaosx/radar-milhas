@@ -9,6 +9,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3100),
   HOST: z.string().default("0.0.0.0"),
   SCAN_INTERVAL_MINUTES: z.coerce.number().int().positive().default(30),
+  VERIFY_INTERVAL_MINUTES: z.coerce.number().int().positive().default(30),
   DETECT_INTERVAL_MINUTES: z.coerce.number().int().positive().default(15),
   PUBLISH_INTERVAL_SECONDS: z.coerce.number().int().positive().default(480),
   MAX_DAILY_ALERTS: z.coerce.number().int().positive().default(120),
