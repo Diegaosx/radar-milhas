@@ -327,9 +327,29 @@ export function renderDashboardHtml(): string {
     }
     .card {
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+      position: relative;
+    }
+    .kpi-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
     .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .kpi-val { font-size: 24px; font-weight: 700; margin-top: 6px; }
+    .kpi-tip {
+      position: relative; display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+      cursor: help; flex-shrink: 0; outline: none;
+    }
+    .kpi-tip:hover, .kpi-tip:focus { color: var(--accent); border-color: var(--accent); }
+    .tip-box {
+      position: absolute; bottom: calc(100% + 8px); right: -8px; width: 230px; z-index: 40;
+      padding: 9px 11px; border-radius: 8px; font-size: 12px; font-weight: 400;
+      text-transform: none; letter-spacing: normal; line-height: 1.4;
+      background: #0f172a; color: #f8fafc; border: 1px solid #334155;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+      opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.14s ease;
+    }
+    .kpi-tip:hover .tip-box, .kpi-tip:focus .tip-box { opacity: 1; visibility: visible; }
     .section { margin-bottom: 24px; }
     .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
     h2 { font-size: 16px; margin: 0; }
@@ -550,12 +570,42 @@ export function renderDashboardHtml(): string {
 
       const statusClass = r.ok ? 'ok' : 'bad';
       document.getElementById('kpis').innerHTML = [
-        { label: 'Rotas Ativas', val: r.activeRoutesCount },
-        { label: 'Tarifas (24h)', val: r.snapshotsLast24h },
-        { label: 'Ofertas Detectadas', val: d.deals.length },
-        { label: 'Drifts Abertos', val: r.unresolvedDriftsCount },
-        { label: 'Status da Rotina', val: '<span class="badge ' + statusClass + '">' + esc(r.status) + '</span>' }
-      ].map(k => '<div class="card"><div class="kpi-label">' + k.label + '</div><div class="kpi-val">' + k.val + '</div></div>').join('');
+        {
+          label: 'Rotas Ativas',
+          val: r.activeRoutesCount,
+          tip: 'Quantidade de rotas (origem e destino) ligadas e monitoradas continuamente pelo robo.'
+        },
+        {
+          label: 'Tarifas (24h)',
+          val: r.snapshotsLast24h,
+          tip: 'Total de precos de passagens coletados e gravados no banco nas ultimas 24 horas.'
+        },
+        {
+          label: 'Ofertas Detectadas',
+          val: d.deals.length,
+          tip: 'Emissoes encontradas abaixo da meta de milhas ou com queda relevante frente ao historico.'
+        },
+        {
+          label: 'Drifts Abertos',
+          val: r.unresolvedDriftsCount,
+          tip: 'Drift acontece quando o site da companhia muda botoes ou layout e o robo ainda nao conseguiu se auto-corrigir.'
+        },
+        {
+          label: 'Status da Rotina',
+          val: '<span class="badge ' + statusClass + '">' + esc(r.status) + '</span>',
+          tip: 'Saude geral: healthy (tudo ok), healed (corrigido automaticamente) ou degraded (requer verificacao).'
+        }
+      ].map(k =>
+        '<div class="card">' +
+          '<div class="kpi-head">' +
+            '<span class="kpi-label">' + k.label + '</span>' +
+            '<span class="kpi-tip" tabindex="0" aria-label="' + esc(k.tip) + '" title="' + esc(k.tip) + '">?' +
+              '<span class="tip-box">' + esc(k.tip) + '</span>' +
+            '</span>' +
+          '</div>' +
+          '<div class="kpi-val">' + k.val + '</div>' +
+        '</div>'
+      ).join('');
 
       const mapBest = new Map(d.bestByRegion.map(item => [item.region, item]));
       document.getElementById('regionCards').innerHTML = REGION_ORDER.map(reg => {
