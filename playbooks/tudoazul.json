@@ -1,0 +1,105 @@
+{
+  "program": "TUDOAZUL",
+  "version": 1,
+  "baseUrl": "https://www.voeazul.com.br/br/pt/home",
+  "resultsUrl": "https://www.voeazul.com.br/br/pt/home/selecao-voo",
+  "requiresAuth": false,
+  "supportsDirectUrl": false,
+  "usesShadowDom": true,
+  "preconditions": [
+    {
+      "id": "accept-cookies",
+      "description": "Aceitar cookies bloqueantes na Azul",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('Aceitar todos os cookies')" },
+        { "strategy": "role", "role": "button", "name": "Aceitar todos os cookies" }
+      ],
+      "optional": true,
+      "timeoutMs": 2500
+    }
+  ],
+  "batchSteps": [
+    {
+      "id": "open-origin-shadow",
+      "action": "click",
+      "description": "Abrir campo Origem atravessando Shadow DOM",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('Origem'), input[placeholder*='Origem'], [aria-label*='Origem']" },
+        { "strategy": "text", "value": "Origem" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "fill-origin",
+      "action": "fill",
+      "value": "{{origin}}",
+      "description": "Digitar IATA de origem",
+      "locators": [
+        { "strategy": "css", "value": "input[placeholder*='Origem'], input[aria-label*='Origem'], input[type='search'], input[type='text']:visible" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-origin-option",
+      "action": "click",
+      "description": "Selecionar origem no autocomplete Azul",
+      "locators": [
+        { "strategy": "css", "value": "[role='option']:has-text('{{origin}}'), li:has-text('{{origin}}'), button:has-text('({{origin}})')" }
+      ],
+      "waitAfterMs": 400,
+      "timeoutMs": 5000
+    },
+    {
+      "id": "fill-destination",
+      "action": "fill",
+      "value": "{{destination}}",
+      "description": "Digitar IATA de destino",
+      "locators": [
+        { "strategy": "css", "value": "input[placeholder*='Destino'], input[aria-label*='Destino']" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-destination-option",
+      "action": "click",
+      "description": "Selecionar destino no autocomplete Azul",
+      "locators": [
+        { "strategy": "css", "value": "[role='option']:has-text('{{destination}}'), li:has-text('{{destination}}'), button:has-text('({{destination}})')" }
+      ],
+      "waitAfterMs": 400,
+      "timeoutMs": 5000
+    },
+    {
+      "id": "enable-points-mode",
+      "action": "click",
+      "description": "Alternar para busca em Pontos Azul",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('Pontos'), label:has-text('Pontos'), [aria-label*='Pontos']" }
+      ],
+      "optional": true,
+      "timeoutMs": 3000
+    },
+    {
+      "id": "submit-search",
+      "action": "click",
+      "description": "Submeter busca na Azul",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('Buscar'), button:has-text('Procurar')" }
+      ],
+      "waitAfterMs": 2000,
+      "timeoutMs": 6000
+    }
+  ],
+  "networkInterceptors": [
+    {
+      "name": "azul-availability-api",
+      "urlIncludes": ["availability", "selecao-voo", "search", "points"],
+      "methods": ["GET", "POST"]
+    }
+  ],
+  "guards": {
+    "authUrlIncludes": ["/login", "sso.voeazul"],
+    "errorTextIncludes": ["Ops! Tivemos um problema"],
+    "antiBotTextIncludes": ["Access Denied", "captcha", "Verify you are human"]
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "program": "SMILES",
+  "version": 1,
+  "baseUrl": "https://www.smiles.com.br/portal/home",
+  "directSearchUrlTemplate": "https://www.smiles.com.br/mfe/emissao-passagem/?adults={{adults}}&children={{children}}&infants={{infants}}&isElegible=false&isFlexibleDateChecked=true&searchType=g3&segments=1&tripType=2&cabin={{cabinCode}}&originAirportCode={{origin}}&destinationAirportCode={{destination}}&departureDate={{outboundEpochMsNoonUtc}}&returnDate={{inboundEpochMsNoonUtc}}",
+  "requiresAuth": false,
+  "supportsDirectUrl": true,
+  "preconditions": [
+    {
+      "id": "accept-cookies",
+      "description": "Aceitar cookies se visivel",
+      "locators": [
+        { "strategy": "role", "role": "button", "name": "Aceitar" },
+        { "strategy": "css", "value": "button:has-text('Aceitar')" }
+      ],
+      "optional": true,
+      "timeoutMs": 1500
+    }
+  ],
+  "batchSteps": [
+    {
+      "id": "select-roundtrip",
+      "action": "click",
+      "description": "Garantir modo Ida e volta selecionado",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('Ida e volta')" }
+      ],
+      "optional": true,
+      "timeoutMs": 2000
+    },
+    {
+      "id": "fill-origin",
+      "action": "fill",
+      "value": "{{origin}}",
+      "description": "Preencher aeroporto de origem",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "Origem" },
+        { "strategy": "css", "value": "input[aria-label='Origem']" },
+        { "strategy": "placeholder", "value": "Origem" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-origin-option",
+      "action": "click",
+      "description": "Selecionar primeira sugestao de origem no autocomplete (obrigatorio para habilitar busca)",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('flight'):has-text('{{origin}}')" },
+        { "strategy": "css", "value": "[role='option']:has-text('{{origin}}'), button:has-text('{{originCity}}')" }
+      ],
+      "waitAfterMs": 400,
+      "timeoutMs": 6000
+    },
+    {
+      "id": "fill-destination",
+      "action": "fill",
+      "value": "{{destination}}",
+      "description": "Preencher aeroporto de destino",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "Destino" },
+        { "strategy": "css", "value": "input[aria-label='Destino']" },
+        { "strategy": "placeholder", "value": "Destino" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-destination-option",
+      "action": "click",
+      "description": "Selecionar sugestao de destino no autocomplete",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('flight'):has-text('{{destination}}')" },
+        { "strategy": "css", "value": "[role='option']:has-text('{{destination}}'), button:has-text('{{destinationCity}}')" }
+      ],
+      "waitAfterMs": 400,
+      "timeoutMs": 6000
+    },
+    {
+      "id": "open-calendar",
+      "action": "click",
+      "description": "Abrir seletor de datas",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "Data de ida" },
+        { "strategy": "css", "value": "input[aria-label='Data de ida']" }
+      ],
+      "timeoutMs": 4000
+    },
+    {
+      "id": "pick-outbound-date",
+      "action": "pickDateByLabel",
+      "value": "{{outboundDate}}",
+      "nextMonthLocators": [
+        { "strategy": "ariaLabel", "value": "next" },
+        { "strategy": "css", "value": "button[aria-label='next']" }
+      ],
+      "description": "Selecionar dia de ida usando aria-label calendar-day-YYYY-MM-DD",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "calendar-day-{{outboundDate}}" },
+        { "strategy": "css", "value": "button[aria-label='calendar-day-{{outboundDate}}']" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-inbound-date",
+      "action": "pickDateByLabel",
+      "value": "{{inboundDate}}",
+      "nextMonthLocators": [
+        { "strategy": "ariaLabel", "value": "next" },
+        { "strategy": "css", "value": "button[aria-label='next']" }
+      ],
+      "description": "Selecionar dia de volta usando aria-label calendar-day-YYYY-MM-DD",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "calendar-day-{{inboundDate}}" },
+        { "strategy": "css", "value": "button[aria-label='calendar-day-{{inboundDate}}']" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "submit-search",
+      "action": "click",
+      "description": "Disparar busca de voos Smiles",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('search')" },
+        { "strategy": "role", "role": "button", "name": "search" }
+      ],
+      "waitAfterMs": 1500,
+      "timeoutMs": 6000
+    }
+  ],
+  "networkInterceptors": [
+    {
+      "name": "smiles-flight-search",
+      "urlIncludes": ["search", "flights", "availability", "calendar"],
+      "methods": ["GET", "POST"]
+    }
+  ],
+  "guards": {
+    "authUrlIncludes": ["/login", "sso.smiles"],
+    "expiredTextIncludes": ["Sua busca expirou", "Refazer a busca"],
+    "antiBotTextIncludes": ["Access Denied", "captcha", "Verify you are human"]
+  }
+}

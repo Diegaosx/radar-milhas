@@ -1,0 +1,33 @@
+{
+  "program": "ECONOMILHA",
+  "version": 1,
+  "baseUrl": "https://www.economilha.com/",
+  "directSearchUrlTemplate": "https://www.economilha.com/preview?from={{origin}}&to={{destination}}&out={{outboundDate}}&trip=round&back={{inboundDate}}&pax={{adults}},{{children}},{{infants}}",
+  "promosUrl": "https://www.economilha.com/promos",
+  "requiresAuth": false,
+  "supportsDirectUrl": true,
+  "preconditions": [],
+  "batchSteps": [
+    {
+      "id": "uncheck-cheapest-only",
+      "action": "click",
+      "description": "Desmarcar Apenas voos mais baratos para coletar todas as opcoes em cache",
+      "locators": [
+        { "strategy": "css", "value": "label:has-text('Apenas voos mais baratos'), input[type='checkbox']:near(:text('Apenas voos mais baratos'))" }
+      ],
+      "optional": true,
+      "timeoutMs": 2500
+    }
+  ],
+  "networkInterceptors": [
+    {
+      "name": "economilha-preview-api",
+      "urlIncludes": ["/api/preview", "/api/search", "/api/promos", "preview"],
+      "methods": ["GET", "POST"]
+    }
+  ],
+  "guards": {
+    "authUrlIncludes": ["/login", "/signup"],
+    "antiBotTextIncludes": ["Verify you are human", "captcha"]
+  }
+}

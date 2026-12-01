@@ -1,0 +1,157 @@
+{
+  "program": "LATAM_PASS",
+  "version": 1,
+  "baseUrl": "https://www.latamairlines.com/br/pt",
+  "directSearchUrlTemplate": "https://www.latamairlines.com/br/pt/oferta-voos?origin={{origin}}&destination={{destination}}&outbound={{outboundDate}}T15:00:00.000Z&inbound={{inboundDate}}T15:00:00.000Z&adt={{adults}}&chd={{children}}&inf={{infants}}&trip=RT&cabin={{latamCabin}}&redemption=true&sort=RECOMMENDED",
+  "requiresAuth": true,
+  "supportsDirectUrl": true,
+  "opensResultsInPopup": true,
+  "preconditions": [
+    {
+      "id": "accept-cookies",
+      "description": "Aceitar politica de cookies LATAM",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "cookies-politics-button--button" },
+        { "strategy": "css", "value": "button:has-text('Aceite todos os cookies')" }
+      ],
+      "optional": true,
+      "timeoutMs": 2000
+    },
+    {
+      "id": "close-multicity-tooltip",
+      "description": "Fechar tooltip Nova forma de viajar",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "fsb-multicity-popper-close" },
+        { "strategy": "css", "value": "button[aria-label='fsb-multicity-popper-close']" }
+      ],
+      "optional": true,
+      "timeoutMs": 1500
+    }
+  ],
+  "batchSteps": [
+    {
+      "id": "select-roundtrip",
+      "action": "click",
+      "description": "Selecionar Ida e volta",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "fsb-round-trip" },
+        { "strategy": "css", "value": "[aria-label='fsb-round-trip']" }
+      ],
+      "optional": true,
+      "timeoutMs": 2500
+    },
+    {
+      "id": "fill-origin",
+      "action": "fill",
+      "value": "{{origin}}",
+      "description": "Preencher origem",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "Escreva uma cidade de origem e depois selecione-a." },
+        { "strategy": "placeholder", "value": "Insira uma origem" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-origin-option",
+      "action": "click",
+      "description": "Selecionar aeroporto de origem na lista combobox",
+      "locators": [
+        { "strategy": "css", "value": "li[role='option']:has-text('{{origin}}')" },
+        { "strategy": "role", "role": "option", "name": "{{origin}}" }
+      ],
+      "waitAfterMs": 300,
+      "timeoutMs": 5000
+    },
+    {
+      "id": "fill-destination",
+      "action": "fill",
+      "value": "{{destination}}",
+      "description": "Preencher destino",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "Escreva uma cidade de destino e depois selecione-a." },
+        { "strategy": "placeholder", "value": "Insira um destino" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-destination-option",
+      "action": "click",
+      "description": "Selecionar aeroporto de destino na lista combobox",
+      "locators": [
+        { "strategy": "css", "value": "li[role='option']:has-text('{{destination}}')" },
+        { "strategy": "role", "role": "option", "name": "{{destination}}" }
+      ],
+      "waitAfterMs": 300,
+      "timeoutMs": 5000
+    },
+    {
+      "id": "open-calendar",
+      "action": "click",
+      "description": "Abrir calendario de ida",
+      "locators": [
+        { "strategy": "ariaLabel", "value": "Escolha a data de ida para a viagem." },
+        { "strategy": "css", "value": "input[aria-label='Escolha a data de ida para a viagem.']" }
+      ],
+      "timeoutMs": 4000
+    },
+    {
+      "id": "pick-outbound-date",
+      "action": "pickDateByLabel",
+      "value": "{{outboundPortugueseDate}}",
+      "nextMonthLocators": [
+        { "strategy": "ariaLabel", "value": "Avança ao mês seguinte" },
+        { "strategy": "css", "value": "button[aria-label='Avança ao mês seguinte']" }
+      ],
+      "description": "Selecionar data de ida por label em portugues (ex: 30 de dezembro de 2026)",
+      "locators": [
+        { "strategy": "css", "value": "button[aria-label*='{{outboundPortugueseDate}}']" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "pick-inbound-date",
+      "action": "pickDateByLabel",
+      "value": "{{inboundPortugueseDate}}",
+      "nextMonthLocators": [
+        { "strategy": "ariaLabel", "value": "Avança ao mês seguinte" },
+        { "strategy": "css", "value": "button[aria-label='Avança ao mês seguinte']" }
+      ],
+      "description": "Selecionar data de volta por label em portugues",
+      "locators": [
+        { "strategy": "css", "value": "button[aria-label*='{{inboundPortugueseDate}}']" }
+      ],
+      "timeoutMs": 5000
+    },
+    {
+      "id": "enable-miles-toggle",
+      "action": "click",
+      "description": "Marcar Usar milhas + dinheiro",
+      "locators": [
+        { "strategy": "css", "value": "label:has-text('Usar milhas'), [aria-label='Usar milhas + dinheiro'], text='Usar milhas + dinheiro'" }
+      ],
+      "timeoutMs": 4000
+    },
+    {
+      "id": "submit-search",
+      "action": "click",
+      "description": "Disparar Procurar voos",
+      "locators": [
+        { "strategy": "css", "value": "button:has-text('Procurar voos')" },
+        { "strategy": "role", "role": "button", "name": "Procurar voos" }
+      ],
+      "waitAfterMs": 2000,
+      "timeoutMs": 6000
+    }
+  ],
+  "networkInterceptors": [
+    {
+      "name": "latam-bff-offers",
+      "urlIncludes": ["bff/air-offers", "offers", "calendar", "redemption"],
+      "methods": ["GET", "POST"]
+    }
+  ],
+  "guards": {
+    "authUrlIncludes": ["auth.latamairlines.com", "/login"],
+    "antiBotTextIncludes": ["Access Denied", "captcha", "Verify you are human"]
+  }
+}

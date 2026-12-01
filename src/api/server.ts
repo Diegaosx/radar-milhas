@@ -1,0 +1,150 @@
+import { BrazilRegion, CabinClass, ProgramCode } from "@prisma/client";
+import Fastify from "fastify";
+import { z } from "zod";
+import { prisma } from "../db/prisma.js";
+import { detectAndQueueDeals } from "../services/deal-detector.js";
+import { publishNextQueuedAlert } from "../services/publisher.js";
+import { runScheduledScanBatch } from "../services/scheduler.js";
+
+const createRouteSchema = z.object({
+  originIata: z.string().length(3).transform((s) => s.toUpperCase()),
+  originCity: z.string().min(2),
+  destinationIata: z.string().length(3).transform((s) => s.toUpperCase()),
+  destinationCity: z.string().min(2),
+  destinationCountryFlag: z.string().default("🇧🇷"),
+  region: z.nativeEnum(BrazilRegion),
+  cabin: z.nativeEnum(CabinClass).default("ECONOMICA"),
+  imageUrl: z.string().url().optional(),
+  priority: z.number().int().min(1).max(3).default(2),
+  scanIntervalHours: z.number().int().min(1).max(48).default(4),
+  maxTargetOutboundMiles: z.number().int().positive().optional(),
+  maxTargetInboundMiles: z.number().int().positive().optional(),
+  minDiscountPct: z.number().int().min(0).max(95).default(15),
+});
+
+const patchProgramSchema = z.object({
+  milheiroBrl: z.number().positive().optional(),
+  enabled: z.boolean().optional(),
+  resetCircuit: z.boolean().optional(),
+});
+
+export function buildServer() {
+  const app = Fastify({ logger: true });
+
+  app.get("/health", async () => {
+    await prisma.$queryRaw`SELECT 1`;
+    return { ok: true, service: "radar-milhas", timestamp: new Date().toISOString() };
+  });
+
+  app.get("/programs", async () => {
+    return prisma.programConfig.findMany({ orderBy: { program: "asc" } });
+  });
+
+  app.patch("/programs/:program", async (request, reply) => {
+    const { program } = request.params as { program: ProgramCode };
+    if (!Object.values(ProgramCode).includes(program)) {
+      return reply.code(400).send({ error: "Programa invalido" });
+    }
+    const body = patchProgramSchema.parse(request.body);
+    return prisma.programConfig.update({
+      where: { program },
+      data: {
+        ...(body.milheiroBrl !== undefined ? { milheiroBrl: body.milheiroBrl } : {}),
+        ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+        ...(body.resetCircuit
+          ? { circuitOpenUntil: null, failureCount: 0, lastError: null }
+          : {}),
+      },
+    });
+  });
+
+  app.get("/routes", async (request) => {
+    const query = request.query as { region?: BrazilRegion; active?: string };
+    return prisma.monitoredRoute.findMany({
+      where: {
+        ...(query.region ? { region: query.region } : {}),
+        ...(query.active !== undefined ? { active: query.active === "true" } : {}),
+      },
+      orderBy: [{ priority: "asc" }, { region: "asc" }, { destinationCity: "asc" }],
+    });
+  });
+
+  app.post("/routes", async (request, reply) => {
+    const data = createRouteSchema.parse(request.body);
+    const created = await prisma.monitoredRoute.upsert({
+      where: {
+        originIata_destinationIata_cabin: {
+          originIata: data.originIata,
+          destinationIata: data.destinationIata,
+          cabin: data.cabin,
+        },
+      },
+      create: data,
+      update: data,
+    });
+    return reply.code(201).send(created);
+  });
+
+  app.get("/history/:routeId", async (request) => {
+    const { routeId } = request.params as { routeId: string };
+    const { program } = request.query as { program?: ProgramCode };
+    return prisma.fareSnapshot.findMany({
+      where: {
+        routeId,
+        ...(program ? { program } : {}),
+      },
+      orderBy: [{ travelDate: "asc" }, { scrapedAt: "desc" }],
+      take: 500,
+    });
+  });
+
+  app.get("/deals", async (request) => {
+    const { status } = request.query as { status?: "QUEUED" | "SENT" | "SKIPPED_COOLDOWN" | "FAILED" };
+    return prisma.dealAlert.findMany({
+      where: status ? { status } : undefined,
+      include: { route: true },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+  });
+
+  app.post("/deals/:id/mark-sent", async (request) => {
+    const { id } = request.params as { id: string };
+    return prisma.dealAlert.update({
+      where: { id },
+      data: { status: "SENT", sentAt: new Date() },
+    });
+  });
+
+  app.get("/playbooks", async () => {
+    return prisma.playbookState.findMany({ orderBy: { program: "asc" } });
+  });
+
+  app.get("/drift-events", async () => {
+    return prisma.selectorDriftEvent.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+  });
+
+  app.post("/scans/run", async (request) => {
+    const body = (request.body ?? {}) as {
+      routeLimit?: number;
+      programs?: ProgramCode[];
+      includeFallbackOnFailure?: boolean;
+    };
+    const scanSummary = await runScheduledScanBatch(body);
+    const detectSummary = await detectAndQueueDeals();
+    return { scanSummary, detectSummary };
+  });
+
+  app.post("/deals/detect", async () => {
+    return detectAndQueueDeals();
+  });
+
+  app.post("/deals/publish-next", async () => {
+    return publishNextQueuedAlert();
+  });
+
+  return app;
+}

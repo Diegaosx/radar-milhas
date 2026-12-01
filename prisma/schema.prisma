@@ -1,0 +1,163 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProgramCode {
+  SMILES
+  TUDOAZUL
+  LATAM_PASS
+  ECONOMILHA
+}
+
+enum CabinClass {
+  ECONOMICA
+  EXECUTIVA
+}
+
+enum BrazilRegion {
+  NORTE
+  NORDESTE
+  SUL
+  SUDESTE
+  CENTRO_OESTE
+  INTERNACIONAL
+}
+
+enum LegDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum AlertStatus {
+  QUEUED
+  SENT
+  SKIPPED_COOLDOWN
+  FAILED
+}
+
+enum DriftErrorType {
+  SELECTOR_DRIFT
+  AUTH_REQUIRED
+  ANTI_BOT_GATE
+  TRANSIENT_TIMEOUT
+}
+
+model ProgramConfig {
+  program          ProgramCode @id
+  displayName      String
+  airlineName      String
+  milheiroBrl      Decimal     @db.Decimal(10, 2)
+  enabled          Boolean     @default(true)
+  requiresAuth     Boolean     @default(false)
+  failureCount     Int         @default(0)
+  circuitOpenUntil DateTime?
+  lastSuccessAt    DateTime?
+  lastError        String?
+  updatedAt        DateTime    @updatedAt
+}
+
+model MonitoredRoute {
+  id                     String        @id @default(cuid())
+  originIata             String
+  originCity             String
+  destinationIata        String
+  destinationCity        String
+  destinationCountryFlag String        @default("🇧🇷")
+  region                 BrazilRegion
+  cabin                  CabinClass    @default(ECONOMICA)
+  imageUrl               String?
+  priority               Int           @default(2) // 1 = alta frequencia, 2 = media, 3 = baixa
+  scanIntervalHours      Int           @default(4)
+  maxTargetOutboundMiles Int?
+  maxTargetInboundMiles  Int?
+  minDiscountPct         Int           @default(15)
+  active                 Boolean       @default(true)
+  lastScannedAt          DateTime?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  snapshots              FareSnapshot[]
+  alerts                 DealAlert[]
+
+  @@unique([originIata, destinationIata, cabin])
+  @@index([active, priority, lastScannedAt])
+  @@index([region])
+}
+
+model FareSnapshot {
+  id             String       @id @default(cuid())
+  routeId        String
+  route          MonitoredRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  program        ProgramCode
+  airline        String
+  cabin          CabinClass
+  direction      LegDirection
+  travelDate     DateTime     @db.Date
+  miles          Int
+  taxesBrl       Decimal?     @db.Decimal(10, 2)
+  stops          Int?
+  seatsAvailable Int?
+  flightCode     String?
+  sourceMode     String       @default("OFFICIAL_CALENDAR")
+  rawPayload     Json?
+  scrapedAt      DateTime     @default(now())
+
+  @@index([routeId, program, cabin, direction, travelDate, scrapedAt])
+  @@index([program, scrapedAt])
+}
+
+model DealAlert {
+  id                String      @id @default(cuid())
+  routeId           String
+  route             MonitoredRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  program           ProgramCode
+  airline           String
+  cabin             CabinClass
+  outboundMiles     Int
+  inboundMiles      Int
+  outboundDatesText String
+  inboundDatesText  String
+  milheiroBrl       Decimal     @db.Decimal(10, 2)
+  outboundBrl       Decimal     @db.Decimal(10, 2)
+  inboundBrl        Decimal     @db.Decimal(10, 2)
+  totalBrl          Decimal     @db.Decimal(10, 2)
+  discountPctVsAvg  Decimal?    @db.Decimal(5, 2)
+  dedupHash         String
+  formattedMessage  String
+  status            AlertStatus @default(QUEUED)
+  scheduledFor      DateTime?
+  sentAt            DateTime?
+  errorMessage      String?
+  createdAt         DateTime    @default(now())
+
+  @@index([dedupHash, createdAt])
+  @@index([status, scheduledFor])
+}
+
+model PlaybookState {
+  program      ProgramCode @id
+  version      Int         @default(1)
+  playbookJson Json
+  checksum     String
+  lastHealedAt DateTime?
+  updatedAt    DateTime    @updatedAt
+}
+
+model SelectorDriftEvent {
+  id             String         @id @default(cuid())
+  program        ProgramCode
+  stepId         String
+  errorType      DriftErrorType
+  pageUrl        String?
+  message        String
+  domSnapshot    String?
+  screenshotPath String?
+  autoHealed     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+
+  @@index([program, createdAt])
+}
