@@ -44,6 +44,10 @@ function buildLocator(
   vars: Record<string, string | number>,
 ): Locator {
   switch (strategy.strategy) {
+    case "label": {
+      const val = renderTemplate(strategy.value, vars);
+      return page.getByLabel(val).first();
+    }
     case "ariaLabel": {
       const val = renderTemplate(strategy.value, vars);
       return page.locator(`[aria-label="${val.replace(/"/g, '\\"')}"]`).first();
@@ -104,7 +108,9 @@ async function detectGuardFailure(
 
   let bodyText = "";
   try {
-    bodyText = (await page.locator("body").innerText({ timeout: 1500 })).toLowerCase();
+    const title = await page.title().catch(() => "");
+    const body = await page.locator("body").innerText({ timeout: 1500 });
+    bodyText = `${title}\n${body}`.toLowerCase();
   } catch {
     return null;
   }
@@ -130,19 +136,38 @@ async function detectGuardFailure(
 
 async function collectDomCandidates(page: Page): Promise<DomCandidateElement[]> {
   return page.evaluate(() => {
-    const nodes = Array.from(
-      document.querySelectorAll("button, input, textarea, select, a, [role='button'], [role='option'], [role='combobox']"),
-    ).slice(0, 250);
+    const collected: Element[] = [];
+    const walk = (root: Document | ShadowRoot) => {
+      for (const el of root.querySelectorAll("*")) {
+        if (
+          el.matches(
+            "input, textarea, select, button, [role='button'], [role='option'], [role='combobox']",
+          )
+        ) {
+          collected.push(el);
+        }
+        if ((el as HTMLElement).shadowRoot) {
+          walk((el as HTMLElement).shadowRoot!);
+        }
+      }
+    };
+    walk(document);
 
-    return nodes.map((el) => ({
-      tag: el.tagName.toLowerCase(),
-      role: el.getAttribute("role") ?? undefined,
-      ariaLabel: el.getAttribute("aria-label") ?? undefined,
-      placeholder: el.getAttribute("placeholder") ?? undefined,
-      text: (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
-      id: el.id || undefined,
-      name: el.getAttribute("name") ?? undefined,
-    }));
+    return collected.slice(0, 250).map((el) => {
+      const id = el.id || undefined;
+      const associatedLabel = id
+        ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent?.trim()
+        : undefined;
+      return {
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute("role") ?? undefined,
+        ariaLabel: el.getAttribute("aria-label") ?? associatedLabel ?? undefined,
+        placeholder: el.getAttribute("placeholder") ?? undefined,
+        text: (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
+        id,
+        name: el.getAttribute("name") ?? undefined,
+      };
+    });
   });
 }
 
@@ -211,14 +236,22 @@ async function executeSingleStep(
     for (let m = 0; m <= maxMonths; m += 1) {
       const target = await resolveFirstWorkingLocator(page, step.locators, vars, 1500);
       if (target) {
-        await target.click();
+        try {
+          await target.click({ timeout: timeoutMs });
+        } catch {
+          return false;
+        }
         if (step.waitAfterMs) await page.waitForTimeout(step.waitAfterMs);
         return true;
       }
       if (!step.nextMonthLocators?.length) break;
       const nextBtn = await resolveFirstWorkingLocator(page, step.nextMonthLocators, vars, 1500);
       if (!nextBtn) break;
-      await nextBtn.click();
+      try {
+        await nextBtn.click({ timeout: 3000 });
+      } catch {
+        return false;
+      }
       await page.waitForTimeout(250);
     }
     return false;
@@ -227,11 +260,15 @@ async function executeSingleStep(
   const target = await resolveFirstWorkingLocator(page, step.locators, vars, timeoutMs);
   if (!target) return false;
 
-  if (step.action === "click") {
-    await target.click();
-  } else if (step.action === "fill") {
-    const val = renderTemplate(step.value ?? "", vars);
-    await target.fill(val);
+  try {
+    if (step.action === "click") {
+      await target.click({ timeout: timeoutMs });
+    } else if (step.action === "fill") {
+      const val = renderTemplate(step.value ?? "", vars);
+      await target.fill(val, { timeout: timeoutMs });
+    }
+  } catch {
+    return false;
   }
 
   if (step.waitAfterMs) {

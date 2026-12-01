@@ -21,18 +21,32 @@ export function computeChecksum(payload: unknown): string {
 }
 
 export async function loadPlaybook(program: ProgramCode): Promise<SitePlaybook> {
+  const filePath = resolvePlaybookPath(program);
+  const raw = await fs.readFile(filePath, "utf8");
+  const filePlaybook = JSON.parse(raw) as SitePlaybook;
+
   try {
     const dbRow = await prisma.playbookState.findUnique({ where: { program } });
     if (dbRow?.playbookJson) {
-      return dbRow.playbookJson as unknown as SitePlaybook;
+      if (dbRow.version >= filePlaybook.version) {
+        return dbRow.playbookJson as unknown as SitePlaybook;
+      }
+
+      const checksum = computeChecksum(filePlaybook);
+      await prisma.playbookState.update({
+        where: { program },
+        data: {
+          version: filePlaybook.version,
+          playbookJson: filePlaybook as unknown as object,
+          checksum,
+        },
+      });
     }
   } catch {
     // Database may not be initialized in standalone CLI/test runs; fall back to local JSON.
   }
 
-  const filePath = resolvePlaybookPath(program);
-  const raw = await fs.readFile(filePath, "utf8");
-  return JSON.parse(raw) as SitePlaybook;
+  return filePlaybook;
 }
 
 export async function savePlaybook(

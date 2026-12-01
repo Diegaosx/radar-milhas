@@ -47,8 +47,8 @@ export async function runScheduledScanBatch(options?: {
 
   const candidateRoutes = await prisma.monitoredRoute.findMany({
     where: { active: true },
-    orderBy: [{ priority: "asc" }, { lastScannedAt: "asc" }],
-    take: routeLimit * 2,
+    orderBy: [{ priority: "asc" }],
+    take: Math.max(50, routeLimit * 5),
   });
 
   const dueRoutes = candidateRoutes
@@ -56,6 +56,10 @@ export async function runScheduledScanBatch(options?: {
       if (!r.lastScannedAt) return true;
       const nextDue = new Date(r.lastScannedAt.getTime() + r.scanIntervalHours * 3_600_000);
       return nextDue <= now;
+    })
+    .sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return (a.lastScannedAt?.getTime() ?? 0) - (b.lastScannedAt?.getTime() ?? 0);
     })
     .slice(0, routeLimit);
 

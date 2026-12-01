@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ProgramCode } from "@prisma/client";
@@ -14,6 +15,22 @@ export interface ProgramScraperAdapter {
   scan(req: ScanRequest): Promise<ScanResult>;
 }
 
+function resolveBrowserExecutablePath(): string | undefined {
+  if (process.env.PLAYWRIGHT_EXECUTABLE_PATH && existsSync(process.env.PLAYWRIGHT_EXECUTABLE_PATH)) {
+    return process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  }
+  const pwDefault = chromium.executablePath();
+  if (existsSync(pwDefault)) return pwDefault;
+
+  const fallbacks = [
+    "/root/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ];
+  return fallbacks.find((candidate) => existsSync(candidate));
+}
+
 export async function withProgramBrowserContext<T>(
   program: ProgramCode,
   fn: (context: BrowserContext, page: Page) => Promise<T>,
@@ -21,12 +38,14 @@ export async function withProgramBrowserContext<T>(
   const profileDir = path.resolve(env.BROWSER_PROFILES_DIR, program.toLowerCase());
   await fs.mkdir(profileDir, { recursive: true });
 
+  const executablePath = resolveBrowserExecutablePath();
   const context = await chromium.launchPersistentContext(profileDir, {
     headless: env.PLAYWRIGHT_HEADLESS,
+    ...(executablePath ? { executablePath } : {}),
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
     timezoneId: "America/Sao_Paulo",
-    args: ["--disable-blink-features=AutomationControlled"],
+    args: ["--disable-blink-features=AutomationControlled", "--no-sandbox"],
   });
 
   try {

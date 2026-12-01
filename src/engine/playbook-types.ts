@@ -1,6 +1,7 @@
 import type { ProgramCode } from "@prisma/client";
 
 export type LocatorStrategy =
+  | { strategy: "label"; value: string }
   | { strategy: "ariaLabel"; value: string }
   | { strategy: "placeholder"; value: string }
   | { strategy: "role"; role: string; name: string }

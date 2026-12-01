@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../db/prisma.js";
 import { detectAndQueueDeals } from "../services/deal-detector.js";
 import { publishNextQueuedAlert } from "../services/publisher.js";
+import { collectOfertaVoos, verifyAndHealRoutine } from "../services/routine-verifier.js";
 import { runScheduledScanBatch } from "../services/scheduler.js";
 
 const createRouteSchema = z.object({
@@ -124,6 +125,74 @@ export function buildServer() {
     return prisma.selectorDriftEvent.findMany({
       orderBy: { createdAt: "desc" },
       take: 100,
+    });
+  });
+
+  app.get("/oferta-voos", async () => {
+    const [snapshots, deals, routes] = await Promise.all([
+      prisma.fareSnapshot.findMany({
+        where: { program: "LATAM_PASS" },
+        include: { route: true },
+        orderBy: { scrapedAt: "desc" },
+        take: 100,
+      }),
+      prisma.dealAlert.findMany({
+        where: { program: "LATAM_PASS" },
+        include: { route: true },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+      prisma.monitoredRoute.findMany({
+        where: { active: true },
+        orderBy: [{ priority: "asc" }, { lastScannedAt: "asc" }],
+      }),
+    ]);
+
+    return {
+      ok: true,
+      program: "LATAM_PASS",
+      snapshotsCount: snapshots.length,
+      dealsCount: deals.length,
+      activeRoutesCount: routes.length,
+      snapshots,
+      deals,
+    };
+  });
+
+  app.post("/oferta-voos/collect", async (request) => {
+    const body = (request.body ?? {}) as {
+      originIata?: string;
+      destinationIata?: string;
+      outboundDate?: string;
+      inboundDate?: string;
+      cabin?: CabinClass;
+      candidates?: Array<{
+        miles: number;
+        taxesBrl?: number | null;
+        direction?: "OUTBOUND" | "INBOUND";
+        travelDate?: string;
+        stops?: number | null;
+        seatsAvailable?: number | null;
+        flightCode?: string | null;
+        airline?: string;
+      }>;
+    };
+    return collectOfertaVoos(body);
+  });
+
+  app.get("/verify/routine", async (request) => {
+    const query = (request.query ?? {}) as { live?: string; program?: ProgramCode };
+    return verifyAndHealRoutine({
+      live: query.live === "true",
+      program: query.program,
+    });
+  });
+
+  app.post("/verify/routine", async (request) => {
+    const body = (request.body ?? {}) as { live?: boolean; program?: ProgramCode };
+    return verifyAndHealRoutine({
+      live: Boolean(body.live),
+      program: body.program,
     });
   });
 

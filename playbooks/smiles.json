@@ -1,141 +1,243 @@
 {
-  "program": "SMILES",
-  "version": 1,
+  "guards": {
+    "authUrlIncludes": [
+      "/login",
+      "sso.smiles"
+    ],
+    "antiBotTextIncludes": [
+      "Access Denied",
+      "captcha",
+      "Verify you are human",
+      "Validação de segurança",
+      "Eu sou humano"
+    ],
+    "expiredTextIncludes": [
+      "Sua busca expirou",
+      "Refazer a busca"
+    ]
+  },
   "baseUrl": "https://www.smiles.com.br/portal/home",
-  "directSearchUrlTemplate": "https://www.smiles.com.br/mfe/emissao-passagem/?adults={{adults}}&children={{children}}&infants={{infants}}&isElegible=false&isFlexibleDateChecked=true&searchType=g3&segments=1&tripType=2&cabin={{cabinCode}}&originAirportCode={{origin}}&destinationAirportCode={{destination}}&departureDate={{outboundEpochMsNoonUtc}}&returnDate={{inboundEpochMsNoonUtc}}",
-  "requiresAuth": false,
-  "supportsDirectUrl": true,
-  "preconditions": [
-    {
-      "id": "accept-cookies",
-      "description": "Aceitar cookies se visivel",
-      "locators": [
-        { "strategy": "role", "role": "button", "name": "Aceitar" },
-        { "strategy": "css", "value": "button:has-text('Aceitar')" }
-      ],
-      "optional": true,
-      "timeoutMs": 1500
-    }
-  ],
+  "program": "SMILES",
+  "version": 5,
   "batchSteps": [
     {
       "id": "select-roundtrip",
       "action": "click",
-      "description": "Garantir modo Ida e volta selecionado",
       "locators": [
-        { "strategy": "css", "value": "button:has-text('Ida e volta')" }
+        {
+          "value": "button:has-text('Ida e volta')",
+          "strategy": "css"
+        }
       ],
       "optional": true,
-      "timeoutMs": 2000
+      "timeoutMs": 2000,
+      "description": "Garantir modo Ida e volta selecionado"
     },
     {
       "id": "fill-origin",
-      "action": "fill",
       "value": "{{origin}}",
-      "description": "Preencher aeroporto de origem",
+      "action": "fill",
       "locators": [
-        { "strategy": "ariaLabel", "value": "Origem" },
-        { "strategy": "css", "value": "input[aria-label='Origem']" },
-        { "strategy": "placeholder", "value": "Origem" }
+        {
+          "strategy": "ariaLabel",
+          "value": "Origem"
+        },
+        {
+          "value": "#inp_flightOrigin_1",
+          "strategy": "css"
+        },
+        {
+          "value": "Origem",
+          "strategy": "label"
+        },
+        {
+          "value": "Origem",
+          "strategy": "ariaLabel"
+        }
       ],
-      "timeoutMs": 5000
+      "timeoutMs": 5000,
+      "description": "Preencher aeroporto de origem",
+      "waitAfterMs": 800
     },
     {
       "id": "pick-origin-option",
       "action": "click",
-      "description": "Selecionar primeira sugestao de origem no autocomplete (obrigatorio para habilitar busca)",
       "locators": [
-        { "strategy": "css", "value": "button:has-text('flight'):has-text('{{origin}}')" },
-        { "strategy": "css", "value": "[role='option']:has-text('{{origin}}'), button:has-text('{{originCity}}')" }
+        {
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
+          "strategy": "css"
+        },
+        {
+          "value": "#search-input-dropdown-inp_flightOrigin_1 button",
+          "strategy": "css"
+        }
       ],
-      "waitAfterMs": 400,
-      "timeoutMs": 6000
+      "timeoutMs": 6000,
+      "description": "Selecionar primeira sugestao de origem no autocomplete (obrigatorio para habilitar busca)",
+      "waitAfterMs": 400
     },
     {
       "id": "fill-destination",
-      "action": "fill",
       "value": "{{destination}}",
-      "description": "Preencher aeroporto de destino",
+      "action": "fill",
       "locators": [
-        { "strategy": "ariaLabel", "value": "Destino" },
-        { "strategy": "css", "value": "input[aria-label='Destino']" },
-        { "strategy": "placeholder", "value": "Destino" }
+        {
+          "value": "#inp_flightDestination_1",
+          "strategy": "css"
+        },
+        {
+          "value": "Destino",
+          "strategy": "label"
+        },
+        {
+          "value": "Destino",
+          "strategy": "ariaLabel"
+        }
       ],
-      "timeoutMs": 5000
+      "timeoutMs": 5000,
+      "description": "Preencher aeroporto de destino",
+      "waitAfterMs": 800
     },
     {
       "id": "pick-destination-option",
       "action": "click",
-      "description": "Selecionar sugestao de destino no autocomplete",
       "locators": [
-        { "strategy": "css", "value": "button:has-text('flight'):has-text('{{destination}}')" },
-        { "strategy": "css", "value": "[role='option']:has-text('{{destination}}'), button:has-text('{{destinationCity}}')" }
+        {
+          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
+          "strategy": "css"
+        },
+        {
+          "value": "#search-input-dropdown-inp_flightDestination_1 button",
+          "strategy": "css"
+        }
       ],
-      "waitAfterMs": 400,
-      "timeoutMs": 6000
+      "timeoutMs": 6000,
+      "description": "Selecionar sugestao de destino no autocomplete",
+      "waitAfterMs": 400
     },
     {
       "id": "open-calendar",
       "action": "click",
-      "description": "Abrir seletor de datas",
       "locators": [
-        { "strategy": "ariaLabel", "value": "Data de ida" },
-        { "strategy": "css", "value": "input[aria-label='Data de ida']" }
+        {
+          "value": "#startDateId_3",
+          "strategy": "css"
+        },
+        {
+          "value": "Data de ida",
+          "strategy": "label"
+        },
+        {
+          "value": "Data de ida",
+          "strategy": "ariaLabel"
+        }
       ],
-      "timeoutMs": 4000
+      "timeoutMs": 4000,
+      "description": "Abrir seletor de datas"
     },
     {
       "id": "pick-outbound-date",
-      "action": "pickDateByLabel",
       "value": "{{outboundDate}}",
-      "nextMonthLocators": [
-        { "strategy": "ariaLabel", "value": "next" },
-        { "strategy": "css", "value": "button[aria-label='next']" }
-      ],
-      "description": "Selecionar dia de ida usando aria-label calendar-day-YYYY-MM-DD",
+      "action": "pickDateByLabel",
       "locators": [
-        { "strategy": "ariaLabel", "value": "calendar-day-{{outboundDate}}" },
-        { "strategy": "css", "value": "button[aria-label='calendar-day-{{outboundDate}}']" }
+        {
+          "value": "[data-testid='calendar-day-{{outboundDate}}']",
+          "strategy": "css"
+        },
+        {
+          "value": "calendar-day-{{outboundDate}}",
+          "strategy": "ariaLabel"
+        }
       ],
-      "timeoutMs": 5000
+      "timeoutMs": 5000,
+      "description": "Selecionar dia de ida usando data-testid calendar-day-YYYY-MM-DD",
+      "nextMonthLocators": [
+        {
+          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next']",
+          "strategy": "css"
+        }
+      ]
     },
     {
       "id": "pick-inbound-date",
-      "action": "pickDateByLabel",
       "value": "{{inboundDate}}",
-      "nextMonthLocators": [
-        { "strategy": "ariaLabel", "value": "next" },
-        { "strategy": "css", "value": "button[aria-label='next']" }
-      ],
-      "description": "Selecionar dia de volta usando aria-label calendar-day-YYYY-MM-DD",
+      "action": "pickDateByLabel",
       "locators": [
-        { "strategy": "ariaLabel", "value": "calendar-day-{{inboundDate}}" },
-        { "strategy": "css", "value": "button[aria-label='calendar-day-{{inboundDate}}']" }
+        {
+          "value": "[data-testid='calendar-day-{{inboundDate}}']",
+          "strategy": "css"
+        },
+        {
+          "value": "calendar-day-{{inboundDate}}",
+          "strategy": "ariaLabel"
+        }
       ],
-      "timeoutMs": 5000
+      "timeoutMs": 5000,
+      "description": "Selecionar dia de volta usando data-testid calendar-day-YYYY-MM-DD",
+      "nextMonthLocators": [
+        {
+          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next']",
+          "strategy": "css"
+        }
+      ]
     },
     {
       "id": "submit-search",
       "action": "click",
-      "description": "Disparar busca de voos Smiles",
       "locators": [
-        { "strategy": "css", "value": "button:has-text('search')" },
-        { "strategy": "role", "role": "button", "name": "search" }
+        {
+          "value": "#smls-multisearch-flight-search",
+          "strategy": "css"
+        },
+        {
+          "value": "button:has-text('search')",
+          "strategy": "css"
+        },
+        {
+          "name": "search",
+          "role": "button",
+          "strategy": "role"
+        }
       ],
-      "waitAfterMs": 1500,
-      "timeoutMs": 6000
+      "timeoutMs": 6000,
+      "description": "Disparar busca de voos Smiles",
+      "waitAfterMs": 2000
     }
   ],
+  "requiresAuth": false,
+  "preconditions": [
+    {
+      "id": "accept-cookies",
+      "locators": [
+        {
+          "value": "#onetrust-accept-btn-handler",
+          "strategy": "css"
+        },
+        {
+          "value": "button:has-text('Aceitar todos os cookies')",
+          "strategy": "css"
+        }
+      ],
+      "optional": true,
+      "timeoutMs": 2500,
+      "description": "Aceitar cookies OneTrust se visivel"
+    }
+  ],
+  "supportsDirectUrl": true,
   "networkInterceptors": [
     {
       "name": "smiles-flight-search",
-      "urlIncludes": ["search", "flights", "availability", "calendar"],
-      "methods": ["GET", "POST"]
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "urlIncludes": [
+        "search",
+        "flights",
+        "availability",
+        "calendar"
+      ]
     }
   ],
-  "guards": {
-    "authUrlIncludes": ["/login", "sso.smiles"],
-    "expiredTextIncludes": ["Sua busca expirou", "Refazer a busca"],
-    "antiBotTextIncludes": ["Access Denied", "captcha", "Verify you are human"]
-  }
+  "directSearchUrlTemplate": "https://www.smiles.com.br/mfe/emissao-passagem/?adults={{adults}}&children={{children}}&infants={{infants}}&isElegible=false&isFlexibleDateChecked=true&searchType=g3&segments=1&tripType=2&cabin={{cabinCode}}&originAirportCode={{origin}}&destinationAirportCode={{destination}}&departureDate={{outboundEpochMsNoonUtc}}&returnDate={{inboundEpochMsNoonUtc}}"
 }

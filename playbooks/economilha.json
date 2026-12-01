@@ -1,6 +1,6 @@
 {
   "program": "ECONOMILHA",
-  "version": 1,
+  "version": 2,
   "baseUrl": "https://www.economilha.com/",
   "directSearchUrlTemplate": "https://www.economilha.com/preview?from={{origin}}&to={{destination}}&out={{outboundDate}}&trip=round&back={{inboundDate}}&pax={{adults}},{{children}},{{infants}}",
   "promosUrl": "https://www.economilha.com/promos",
@@ -13,7 +13,10 @@
       "action": "click",
       "description": "Desmarcar Apenas voos mais baratos para coletar todas as opcoes em cache",
       "locators": [
-        { "strategy": "css", "value": "label:has-text('Apenas voos mais baratos'), input[type='checkbox']:near(:text('Apenas voos mais baratos'))" }
+        {
+          "strategy": "css",
+          "value": "label:has-text('Apenas voos mais baratos'), input[type='checkbox']:near(:text('Apenas voos mais baratos'))"
+        }
       ],
       "optional": true,
       "timeoutMs": 2500
@@ -22,12 +25,28 @@
   "networkInterceptors": [
     {
       "name": "economilha-preview-api",
-      "urlIncludes": ["/api/preview", "/api/search", "/api/promos", "preview"],
-      "methods": ["GET", "POST"]
+      "urlIncludes": [
+        "/api/preview",
+        "/api/search",
+        "/api/promos",
+        "preview"
+      ],
+      "methods": [
+        "GET",
+        "POST"
+      ]
     }
   ],
   "guards": {
-    "authUrlIncludes": ["/login", "/signup"],
-    "antiBotTextIncludes": ["Verify you are human", "captcha"]
+    "authUrlIncludes": [
+      "/login",
+      "/signup"
+    ],
+    "antiBotTextIncludes": [
+      "Verify you are human",
+      "captcha",
+      "Vercel Security Checkpoint",
+      "Failed to verify your browser"
+    ]
   }
 }

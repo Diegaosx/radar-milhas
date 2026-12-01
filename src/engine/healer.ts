@@ -4,6 +4,39 @@ import type {
   LocatorStrategy,
 } from "./playbook-types.js";
 
+const STOP_WORDS = new Set([
+  "para",
+  "com",
+  "por",
+  "que",
+  "uma",
+  "uns",
+  "umas",
+  "dos",
+  "das",
+  "nos",
+  "nas",
+  "nao",
+  "sem",
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "this",
+  "that",
+  "btn",
+  "css",
+  "has",
+  "text",
+  "aria",
+  "label",
+  "role",
+  "button",
+  "slide",
+  "banner",
+]);
+
 function normalizeTokens(input: string): string[] {
   return input
     .toLowerCase()
@@ -11,7 +44,7 @@ function normalizeTokens(input: string): string[] {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
-    .filter((t) => t.length >= 3);
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
 }
 
 /**

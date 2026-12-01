@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-radar_secret}
       POSTGRES_DB: ${POSTGRES_DB:-radar_milhas}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - radar_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -29,7 +29,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-radar}:${POSTGRES_PASSWORD:-radar_secret}@postgres:5432/${POSTGRES_DB:-radar_milhas}?schema=public
     ports:
-      - "${PORT:-3100}:3100"
+      - "127.0.0.1:${PORT:-3100}:3100"
     volumes:
       - ./.browser-profiles:/app/.browser-profiles
       - ./.artifacts:/app/.artifacts
