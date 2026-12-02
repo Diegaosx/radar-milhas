@@ -21,21 +21,8 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 18,
+  "version": 19,
   "batchSteps": [
-    {
-      "id": "select-roundtrip",
-      "action": "click",
-      "locators": [
-        {
-          "value": "button:has-text('Ida e volta')",
-          "strategy": "css"
-        }
-      ],
-      "optional": true,
-      "timeoutMs": 2000,
-      "description": "Garantir modo Ida e volta selecionado"
-    },
     {
       "id": "fill-origin",
       "value": "{{origin}}",
