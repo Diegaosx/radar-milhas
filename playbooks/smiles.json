@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 15,
+  "version": 16,
   "batchSteps": [
     {
       "id": "select-roundtrip",
