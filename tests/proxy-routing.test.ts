@@ -65,4 +65,33 @@ describe("residential proxy parsing and on-demand fallback", () => {
       ),
     ).rejects.toThrow("blocked");
   });
+
+  it("does not poison proxy cache when fallback proxy attempt itself fails", async () => {
+    await expect(
+      runWithProxyFallback(
+        "TUDOAZUL",
+        async (useProxy) => {
+          throw new ScraperAdapterError(
+            useProxy ? "TRANSIENT_TIMEOUT" : "ANTI_BOT_GATE",
+            "TUDOAZUL",
+            "guard",
+            useProxy ? "ERR_PROXY_CONNECTION_FAILED" : "Access Denied",
+          );
+        },
+        { mode: "fallback", hasProxy: true, nowMs: 2_000_000, ttlMs: 60_000 },
+      ),
+    ).rejects.toThrow("ERR_PROXY_CONNECTION_FAILED");
+
+    const nextCalls: boolean[] = [];
+    const res = await runWithProxyFallback(
+      "TUDOAZUL",
+      async (useProxy) => {
+        nextCalls.push(useProxy);
+        return "direct-ok";
+      },
+      { mode: "fallback", hasProxy: true, nowMs: 2_010_000, ttlMs: 60_000 },
+    );
+    expect(res).toBe("direct-ok");
+    expect(nextCalls).toEqual([false]);
+  });
 });

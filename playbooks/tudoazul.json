@@ -10,12 +10,15 @@
     "antiBotTextIncludes": [
       "Access Denied",
       "captcha",
-      "Verify you are human"
+      "Verify you are human",
+      "Ops! Só um momento",
+      "Identificamos um comportamento incomum",
+      "acesso foi limitado"
     ]
   },
   "baseUrl": "https://www.voeazul.com.br/br/pt/home",
   "program": "TUDOAZUL",
-  "version": 1,
+  "version": 2,
   "batchSteps": [
     {
       "id": "open-origin-shadow",

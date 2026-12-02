@@ -120,6 +120,20 @@ async function detectGuardFailure(
       return { kind: "ANTI_BOT_GATE", reason: `Desafio anti-bot detectado: ${antiBot}` };
     }
   }
+  const networkMarkers = [
+    "err_proxy_connection_failed",
+    "err_tunnel_connection_failed",
+    "there is something wrong with the proxy server",
+    "err_internet_disconnected",
+  ];
+  for (const marker of networkMarkers) {
+    if (bodyText.includes(marker)) {
+      return {
+        kind: "TRANSIENT_TIMEOUT",
+        reason: `Falha de rede ou proxy ao carregar pagina (${marker.toUpperCase()})`,
+      };
+    }
+  }
   for (const expired of guards.expiredTextIncludes ?? []) {
     if (bodyText.includes(expired.toLowerCase())) {
       return { kind: "TRANSIENT_TIMEOUT", reason: `Sessao expirada na pagina: ${expired}` };
@@ -320,7 +334,26 @@ export class PlaybookRunner {
         ? renderTemplate(playbook.directSearchUrlTemplate, vars)
         : playbook.baseUrl;
 
-    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => undefined);
+    let gotoErrorMsg: string | null = null;
+    try {
+      await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 });
+    } catch (err) {
+      gotoErrorMsg = err instanceof Error ? err.message : String(err);
+    }
+    if (
+      gotoErrorMsg &&
+      /err_proxy_connection_failed|err_tunnel_connection_failed|err_connection_refused|err_name_not_resolved/i.test(
+        gotoErrorMsg,
+      )
+    ) {
+      throw new ScraperAdapterError(
+        "TRANSIENT_TIMEOUT",
+        playbook.program,
+        "initial-navigation",
+        `Falha de conexao ao navegar (${gotoErrorMsg.split("\n")[0]})`,
+        { pageUrl: startUrl },
+      );
+    }
     await page.waitForTimeout(1500);
 
     const initialGuard = await detectGuardFailure(page, playbook.guards);

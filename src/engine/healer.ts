@@ -114,13 +114,19 @@ export function findHealedLocator(
   return null;
 }
 
+function isSameLocatorStrategy(a: LocatorStrategy, b: LocatorStrategy): boolean {
+  if (a.strategy !== b.strategy) return false;
+  if (a.strategy === "role" && b.strategy === "role") {
+    return a.role === b.role && a.name === b.name;
+  }
+  return "value" in a && "value" in b && a.value === b.value;
+}
+
 export function applyHealedLocatorToStep(
   step: BatchStep,
   healed: LocatorStrategy,
 ): BatchStep {
-  const alreadyPresent = step.locators.some(
-    (loc) => JSON.stringify(loc) === JSON.stringify(healed),
-  );
+  const alreadyPresent = step.locators.some((loc) => isSameLocatorStrategy(loc, healed));
   if (alreadyPresent) return step;
   return {
     ...step,

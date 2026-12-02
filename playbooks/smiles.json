@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 11,
+  "version": 15,
   "batchSteps": [
     {
       "id": "select-roundtrip",
@@ -46,36 +46,12 @@
           "strategy": "ariaLabel"
         },
         {
-          "value": "Origem",
-          "strategy": "ariaLabel"
-        },
-        {
-          "value": "Origem",
-          "strategy": "ariaLabel"
-        },
-        {
-          "value": "Origem",
-          "strategy": "ariaLabel"
-        },
-        {
-          "value": "Origem",
-          "strategy": "ariaLabel"
-        },
-        {
-          "value": "Origem",
-          "strategy": "ariaLabel"
-        },
-        {
           "value": "#inp_flightOrigin_1",
           "strategy": "css"
         },
         {
           "value": "Origem",
           "strategy": "label"
-        },
-        {
-          "value": "Origem",
-          "strategy": "ariaLabel"
         }
       ],
       "timeoutMs": 5000,

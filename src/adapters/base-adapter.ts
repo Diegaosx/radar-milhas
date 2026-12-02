@@ -22,6 +22,57 @@ export interface PlaywrightProxyConfig {
 }
 
 const proxyEscalatedUntilByProgram = new Map<ProgramCode, number>();
+const profileLocks = new Map<string, Promise<void>>();
+
+async function withProfileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = profileLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = previous.then(() => current);
+  profileLocks.set(key, chained);
+
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (profileLocks.get(key) === chained) {
+      profileLocks.delete(key);
+    }
+  }
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function cleanupStaleProfileLocks(profileDir: string): Promise<void> {
+  const lockPath = path.join(profileDir, "SingletonLock");
+  let linkTarget: string;
+  try {
+    linkTarget = await fs.readlink(lockPath);
+  } catch {
+    return;
+  }
+
+  const pidMatch = /-(\d+)$/.exec(linkTarget);
+  const pid = pidMatch ? Number.parseInt(pidMatch[1], 10) : NaN;
+  if (isProcessAlive(pid)) {
+    return;
+  }
+
+  for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+    await fs.rm(path.join(profileDir, name), { force: true }).catch(() => undefined);
+  }
+}
 
 export function parsePlaywrightProxyConfig(proxyUrl: string): PlaywrightProxyConfig | undefined {
   const trimmed = proxyUrl.trim();
@@ -79,7 +130,12 @@ export async function runWithProxyFallback<T>(
 
   const cachedUntil = proxyEscalatedUntilByProgram.get(program) ?? 0;
   if (cachedUntil > nowMs) {
-    return runAttempt(true);
+    try {
+      return await runAttempt(true);
+    } catch (err) {
+      proxyEscalatedUntilByProgram.delete(program);
+      throw err;
+    }
   }
 
   try {
@@ -88,8 +144,9 @@ export async function runWithProxyFallback<T>(
     if (!shouldEscalateProxyError(err)) {
       throw err;
     }
+    const result = await runAttempt(true);
     proxyEscalatedUntilByProgram.set(program, nowMs + ttlMs);
-    return runAttempt(true);
+    return result;
   }
 }
 
@@ -119,39 +176,42 @@ export async function withProgramBrowserContext<T>(
   const proxyConfig = useProxy ? parsePlaywrightProxyConfig(env.RESIDENTIAL_PROXY_URL) : undefined;
   const suffix = proxyConfig ? `${program.toLowerCase()}-res` : program.toLowerCase();
   const profileDir = path.resolve(env.BROWSER_PROFILES_DIR, suffix);
-  await fs.mkdir(profileDir, { recursive: true });
+  return withProfileLock(suffix, async () => {
+    await fs.mkdir(profileDir, { recursive: true });
+    await cleanupStaleProfileLocks(profileDir);
 
-  const executablePath = resolveBrowserExecutablePath();
-  const launchArgs = ["--disable-blink-features=AutomationControlled", "--no-sandbox"];
-  if (env.PLAYWRIGHT_HEADLESS) {
-    launchArgs.unshift("--headless=new");
-  }
+    const executablePath = resolveBrowserExecutablePath();
+    const launchArgs = ["--disable-blink-features=AutomationControlled", "--no-sandbox"];
+    if (env.PLAYWRIGHT_HEADLESS) {
+      launchArgs.unshift("--headless=new");
+    }
 
-  const context = await chromium.launchPersistentContext(profileDir, {
-    headless: env.PLAYWRIGHT_HEADLESS,
-    ...(executablePath ? { executablePath } : {}),
-    ...(proxyConfig ? { proxy: proxyConfig } : {}),
-    userAgent:
-      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
-    extraHTTPHeaders: {
-      "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-    },
-    viewport: { width: 1440, height: 900 },
-    locale: "pt-BR",
-    timezoneId: "America/Sao_Paulo",
-    args: launchArgs,
+    const context = await chromium.launchPersistentContext(profileDir, {
+      headless: env.PLAYWRIGHT_HEADLESS,
+      ...(executablePath ? { executablePath } : {}),
+      ...(proxyConfig ? { proxy: proxyConfig } : {}),
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+      extraHTTPHeaders: {
+        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+      },
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      timezoneId: "America/Sao_Paulo",
+      args: launchArgs,
+    });
+
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+    });
+
+    try {
+      const page = context.pages()[0] ?? (await context.newPage());
+      return await fn(context, page);
+    } finally {
+      await context.close();
+    }
   });
-
-  await context.addInitScript(() => {
-    Object.defineProperty(navigator, "webdriver", { get: () => undefined });
-  });
-
-  try {
-    const page = context.pages()[0] ?? (await context.newPage());
-    return await fn(context, page);
-  } finally {
-    await context.close();
-  }
 }
 
 export function withProgramProxyBrowserContext<T>(

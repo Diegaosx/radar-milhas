@@ -25,4 +25,17 @@ describe("playbook self-healing", () => {
     expect(patched.locators[0]).toEqual({ strategy: "ariaLabel", value: "Aeroporto de origem" });
     expect(patched.locators).toHaveLength(2);
   });
+
+  it("does not duplicate an existing locator when object key order differs", () => {
+    const step: BatchStep = {
+      id: "fill-origin",
+      action: "fill",
+      description: "Preencher aeroporto de origem",
+      value: "GRU",
+      locators: [{ value: "Origem", strategy: "ariaLabel" }],
+    };
+
+    const patched = applyHealedLocatorToStep(step, { strategy: "ariaLabel", value: "Origem" });
+    expect(patched.locators).toHaveLength(1);
+  });
 });
