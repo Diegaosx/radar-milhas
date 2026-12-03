@@ -190,8 +190,9 @@ export async function withProgramBrowserContext<T>(
       headless: env.PLAYWRIGHT_HEADLESS,
       ...(executablePath ? { executablePath } : {}),
       ...(proxyConfig ? { proxy: proxyConfig } : {}),
+      ignoreDefaultArgs: ["--enable-automation"],
       userAgent:
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36",
       extraHTTPHeaders: {
         "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
       },
