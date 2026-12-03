@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 28,
+  "version": 29,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -167,10 +167,11 @@
         }
       ],
       "timeoutMs": 5000,
+      "waitAfterMs": 1000,
       "description": "Selecionar dia de ida usando data-testid calendar-day-YYYY-MM-DD",
       "nextMonthLocators": [
         {
-          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next']",
+          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next'], button:has-text('navigate_next')",
           "strategy": "css"
         }
       ]
@@ -190,10 +191,11 @@
         }
       ],
       "timeoutMs": 5000,
+      "waitAfterMs": 800,
       "description": "Selecionar dia de volta usando data-testid calendar-day-YYYY-MM-DD",
       "nextMonthLocators": [
         {
-          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next']",
+          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next'], button:has-text('navigate_next')",
           "strategy": "css"
         }
       ]

@@ -248,7 +248,8 @@ async function executeSingleStep(
   if (step.action === "pickDateByLabel") {
     const maxMonths = 6;
     for (let m = 0; m <= maxMonths; m += 1) {
-      const target = await resolveFirstWorkingLocator(page, step.locators, vars, 1500);
+      const attemptTimeoutMs = m === 0 ? timeoutMs : 1500;
+      const target = await resolveFirstWorkingLocator(page, step.locators, vars, attemptTimeoutMs);
       if (target) {
         try {
           await target.click({ timeout: timeoutMs });
