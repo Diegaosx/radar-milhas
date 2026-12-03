@@ -21,21 +21,8 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 17,
+  "version": 20,
   "batchSteps": [
-    {
-      "id": "select-roundtrip",
-      "action": "click",
-      "locators": [
-        {
-          "value": "button:has-text('Ida e volta')",
-          "strategy": "css"
-        }
-      ],
-      "optional": true,
-      "timeoutMs": 2000,
-      "description": "Garantir modo Ida e volta selecionado"
-    },
     {
       "id": "fill-origin",
       "value": "{{origin}}",
@@ -73,7 +60,7 @@
       ],
       "timeoutMs": 6000,
       "description": "Selecionar primeira sugestao de origem no autocomplete (obrigatorio para habilitar busca)",
-      "waitAfterMs": 400
+      "waitAfterMs": 800
     },
     {
       "id": "fill-destination",
@@ -81,21 +68,21 @@
       "action": "fill",
       "locators": [
         {
+          "value": "Destino",
+          "strategy": "ariaLabel"
+        },
+        {
           "value": "#inp_flightDestination_1",
           "strategy": "css"
         },
         {
           "value": "Destino",
           "strategy": "label"
-        },
-        {
-          "value": "Destino",
-          "strategy": "ariaLabel"
         }
       ],
       "timeoutMs": 5000,
       "description": "Preencher aeroporto de destino",
-      "waitAfterMs": 800
+      "waitAfterMs": 1000
     },
     {
       "id": "pick-destination-option",
@@ -238,5 +225,5 @@
       ]
     }
   ],
-  "directSearchUrlTemplate": "https://www.smiles.com.br/mfe/emissao-passagem/?adults={{adults}}&children={{children}}&infants={{infants}}&isElegible=false&isFlexibleDateChecked=true&searchType=g3&segments=1&tripType=2&cabin={{cabinCode}}&originAirportCode={{origin}}&destinationAirportCode={{destination}}&departureDate={{outboundEpochMsNoonUtc}}&returnDate={{inboundEpochMsNoonUtc}}"
+  "directSearchUrlTemplate": "https://www.smiles.com.br/mfe/emissao-passagem/?adults={{adults}}&cabin={{cabinCode}}&children={{children}}&departureDate={{outboundEpochMsNoonUtc}}&infants={{infants}}&isElegible=false&isFlexibleDateChecked=false&returnDate={{inboundEpochMsNoonUtc}}&searchType=g3&segments=1&tripType=1&originAirport={{origin}}&originAirportIsAny=false&destinationAirport={{destination}}&destinAirportIsAny=false"
 }
