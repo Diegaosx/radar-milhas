@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 25,
+  "version": 26,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -58,11 +58,11 @@
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
           "strategy": "css"
         }
       ],
