@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 20,
+  "version": 21,
   "batchSteps": [
     {
       "id": "fill-origin",
