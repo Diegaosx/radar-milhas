@@ -21,15 +21,37 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 26,
+  "version": 27,
   "batchSteps": [
     {
       "id": "wait-hydration",
       "action": "wait",
       "locators": [],
       "timeoutMs": 1000,
-      "waitAfterMs": 1000,
+      "waitAfterMs": 1500,
       "description": "Aguardar hidratacao do widget de busca Smiles"
+    },
+    {
+      "id": "clear-destination",
+      "value": "",
+      "action": "fill",
+      "locators": [
+        {
+          "value": "#inp_flightDestination_1",
+          "strategy": "css"
+        },
+        {
+          "value": "Destino",
+          "strategy": "label"
+        },
+        {
+          "value": "Destino",
+          "strategy": "ariaLabel"
+        }
+      ],
+      "timeoutMs": 8000,
+      "description": "Limpar destino em cache para evitar colisao origin=destination ao selecionar origem",
+      "waitAfterMs": 300
     },
     {
       "id": "fill-origin",
@@ -37,16 +59,16 @@
       "action": "fill",
       "locators": [
         {
-          "value": "Origem",
-          "strategy": "ariaLabel"
-        },
-        {
           "value": "#inp_flightOrigin_1",
           "strategy": "css"
         },
         {
           "value": "Origem",
           "strategy": "label"
+        },
+        {
+          "value": "Origem",
+          "strategy": "ariaLabel"
         }
       ],
       "timeoutMs": 5000,
@@ -76,16 +98,16 @@
       "action": "fill",
       "locators": [
         {
-          "value": "Destino",
-          "strategy": "ariaLabel"
-        },
-        {
           "value": "#inp_flightDestination_1",
           "strategy": "css"
         },
         {
           "value": "Destino",
           "strategy": "label"
+        },
+        {
+          "value": "Destino",
+          "strategy": "ariaLabel"
         }
       ],
       "timeoutMs": 5000,
