@@ -281,11 +281,15 @@ async function executeSingleStep(
       const val = renderTemplate(step.value ?? "", vars);
       await target.click({ timeout: timeoutMs }).catch(() => {});
       await page.waitForTimeout(150);
-      await target.fill(val, { timeout: timeoutMs });
+      await target.fill("", { timeout: timeoutMs }).catch(() => {});
+      if (val.length <= 16) {
+        await target.pressSequentially(val, { delay: 50 });
+      } else {
+        await target.fill(val, { timeout: timeoutMs });
+      }
       const currentVal = await target.inputValue().catch(() => val);
       if (currentVal.trim() !== val.trim()) {
-        await target.fill("", { timeout: timeoutMs }).catch(() => {});
-        await target.pressSequentially(val, { delay: 50 });
+        await target.fill(val, { timeout: timeoutMs }).catch(() => {});
       }
     }
   } catch {
