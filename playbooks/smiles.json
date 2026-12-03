@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 23,
+  "version": 24,
   "batchSteps": [
     {
       "id": "fill-origin",
@@ -43,18 +43,18 @@
       ],
       "timeoutMs": 5000,
       "description": "Preencher aeroporto de origem",
-      "waitAfterMs": 1000
+      "waitAfterMs": 1200
     },
     {
       "id": "pick-origin-option",
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 button",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
           "strategy": "css"
         }
       ],
@@ -82,18 +82,18 @@
       ],
       "timeoutMs": 5000,
       "description": "Preencher aeroporto de destino",
-      "waitAfterMs": 1000
+      "waitAfterMs": 1200
     },
     {
       "id": "pick-destination-option",
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightDestination_1 button",
+          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightDestination_1 button:has-text('flight')",
           "strategy": "css"
         }
       ],
