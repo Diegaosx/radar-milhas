@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 22,
+  "version": 23,
   "batchSteps": [
     {
       "id": "fill-origin",
@@ -43,18 +43,18 @@
       ],
       "timeoutMs": 5000,
       "description": "Preencher aeroporto de origem",
-      "waitAfterMs": 800
+      "waitAfterMs": 1000
     },
     {
       "id": "pick-origin-option",
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 button",
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 button",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         }
       ],
@@ -89,17 +89,17 @@
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightDestination_1 button",
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightDestination_1 button",
+          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         }
       ],
       "timeoutMs": 6000,
       "description": "Selecionar sugestao de destino no autocomplete",
-      "waitAfterMs": 400
+      "waitAfterMs": 600
     },
     {
       "id": "open-calendar",
