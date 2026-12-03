@@ -21,8 +21,16 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 24,
+  "version": 25,
   "batchSteps": [
+    {
+      "id": "wait-hydration",
+      "action": "wait",
+      "locators": [],
+      "timeoutMs": 1000,
+      "waitAfterMs": 1000,
+      "description": "Aguardar hidratacao do widget de busca Smiles"
+    },
     {
       "id": "fill-origin",
       "value": "{{origin}}",
@@ -50,11 +58,11 @@
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         }
       ],
