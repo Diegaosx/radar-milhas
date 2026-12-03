@@ -21,20 +21,21 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 27,
+  "version": 28,
   "batchSteps": [
     {
       "id": "wait-hydration",
       "action": "wait",
       "locators": [],
       "timeoutMs": 1000,
-      "waitAfterMs": 1500,
+      "waitAfterMs": 5000,
       "description": "Aguardar hidratacao do widget de busca Smiles"
     },
     {
       "id": "clear-destination",
       "value": "",
       "action": "fill",
+      "optional": true,
       "locators": [
         {
           "value": "#inp_flightDestination_1",
@@ -49,7 +50,7 @@
           "strategy": "ariaLabel"
         }
       ],
-      "timeoutMs": 8000,
+      "timeoutMs": 15000,
       "description": "Limpar destino em cache para evitar colisao origin=destination ao selecionar origem",
       "waitAfterMs": 300
     },
@@ -71,7 +72,7 @@
           "strategy": "ariaLabel"
         }
       ],
-      "timeoutMs": 5000,
+      "timeoutMs": 12000,
       "description": "Preencher aeroporto de origem",
       "waitAfterMs": 1200
     },
