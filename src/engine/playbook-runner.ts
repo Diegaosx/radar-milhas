@@ -456,19 +456,21 @@ export class PlaybookRunner {
         const healedStep = applyHealedLocatorToStep(step, healedLocator);
         const retryOk = await executeSingleStep(activePage, healedStep, vars);
         if (retryOk) {
-          const updatedSteps = [...playbook.batchSteps];
-          updatedSteps[i] = healedStep;
-          playbook = await savePlaybook({ ...playbook, batchSteps: updatedSteps }, true);
-          healedPlaybook = true;
-          await recordDriftArtifact(
-            playbook.program,
-            step.id,
-            "SELECTOR_DRIFT",
-            activePage,
-            `Auto-corrigido com locator ${JSON.stringify(healedLocator)}`,
-            true,
-            candidates,
-          );
+          if (healedStep !== step) {
+            const updatedSteps = [...playbook.batchSteps];
+            updatedSteps[i] = healedStep;
+            playbook = await savePlaybook({ ...playbook, batchSteps: updatedSteps }, true);
+            healedPlaybook = true;
+            await recordDriftArtifact(
+              playbook.program,
+              step.id,
+              "SELECTOR_DRIFT",
+              activePage,
+              `Auto-corrigido com locator ${JSON.stringify(healedLocator)}`,
+              true,
+              candidates,
+            );
+          }
           continue;
         }
       }
