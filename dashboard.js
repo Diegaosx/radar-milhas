@@ -219,14 +219,28 @@ export async function getDashboardSummary() {
             include: { route: true },
             orderBy: [{ miles: "asc" }, { scrapedAt: "desc" }],
         }),
-        ...allRegions.map((region) => prisma.fareSnapshot.findFirst({
-            where: {
-                scrapedAt: { gte: since24h },
-                route: { region },
-            },
-            include: { route: true },
-            orderBy: [{ miles: "asc" }, { scrapedAt: "desc" }],
-        })),
+        ...allRegions.map(async (region) => {
+            const recent = await prisma.fareSnapshot.findFirst({
+                where: {
+                    scrapedAt: { gte: since24h },
+                    route: { region },
+                },
+                include: { route: true },
+                orderBy: [{ miles: "asc" }, { scrapedAt: "desc" }],
+            });
+            if (recent)
+                return { row: recent, isRecent24h: true };
+            const historical = await prisma.fareSnapshot.findFirst({
+                where: {
+                    scrapedAt: { gte: sinceHistory },
+                    travelDate: { gte: new Date(`${todayIso}T00:00:00.000Z`) },
+                    route: { region },
+                },
+                include: { route: true },
+                orderBy: [{ miles: "asc" }, { scrapedAt: "desc" }],
+            });
+            return historical ? { row: historical, isRecent24h: false } : null;
+        }),
     ]);
     const milheiroByProgram = new Map(programs.map((p) => [p.program, Number(p.milheiroBrl)]));
     const latestDealByOfferKey = new Map();
@@ -251,11 +265,14 @@ export async function getDashboardSummary() {
         };
     };
     const bestByRegion = regionBestRows
-        .filter((row) => row !== null)
-        .map((row) => {
+        .filter((entry) => entry !== null)
+        .map(({ row, isRecent24h }) => {
         const offerKey = makeOfferKey(row.routeId, row.program, row.cabin);
         const offer = aggregatedOffers.get(offerKey)?.summary;
-        return attachDealMeta(buildSnapshotView(row, milheiroByProgram, offer), offerKey);
+        return {
+            ...attachDealMeta(buildSnapshotView(row, milheiroByProgram, offer), offerKey),
+            isRecent24h,
+        };
     });
     const routeOffers = [...aggregatedOffers.entries()]
         .map(([offerKey, { summary, sample }]) => attachDealMeta(buildSnapshotView(sample, milheiroByProgram, summary), offerKey))
@@ -571,8 +588,8 @@ export function renderDashboardHtml() {
 
     <div class="section">
       <div class="section-head">
-        <h2>Menor tarifa coletada por regiao (24h)</h2>
-        <span class="sub">Clique em um card ou voo para visualizar o preview no grupo WhatsApp</span>
+        <h2>Menor tarifa coletada por regiao</h2>
+        <span class="sub">Ultimas 24h em destaque; regioes sem coleta hoje exibem o menor historico ativo</span>
       </div>
       <div class="region-grid" id="regionCards"></div>
     </div>
@@ -818,9 +835,10 @@ export function renderDashboardHtml() {
           tip: 'Quantidade de rotas (origem e destino) ligadas e monitoradas continuamente pelo robo.'
         },
         {
-          label: 'Tarifas (24h)',
-          val: r.snapshotsLast24h,
-          tip: 'Total de precos de passagens coletados e gravados no banco nas ultimas 24 horas.'
+          label: 'Tarifas Salvas',
+          val: r.totalActiveSnapshotsCount ?? r.snapshotsLast24h,
+          sub: (r.snapshotsLast24h || 0) + ' nas ultimas 24h',
+          tip: 'Total de tarifas ativas preservadas no banco para voos futuros (e quantas entraram nas ultimas 24h).'
         },
         {
           label: 'Historico Arquivado',
@@ -853,6 +871,7 @@ export function renderDashboardHtml() {
             '</span>' +
           '</div>' +
           '<div class="kpi-val">' + k.val + '</div>' +
+          (k.sub ? '<div class="sub">' + esc(k.sub) + '</div>' : '') +
         '</div>'
       ).join('');
 
@@ -869,10 +888,13 @@ export function renderDashboardHtml() {
         const dateBadgeText = item.inboundDatesCount > 0
           ? item.outboundDatesCount + 'd ida • ' + item.inboundDatesCount + 'd volta'
           : item.outboundDatesCount + 'd ida';
+        const recencyBadge = item.isRecent24h === false
+          ? '<span class="badge warn">' + esc(REGION_LABELS[reg] || reg) + ' (historico)</span>'
+          : '<span class="badge ok">' + esc(REGION_LABELS[reg] || reg) + '</span>';
         return '<div class="region-card" onclick="openPreviewByKey(\\'best:' + reg + '\\')">' +
           imgHtml +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
-            '<span class="badge ok">' + esc(REGION_LABELS[reg] || reg) + '</span>' +
+            recencyBadge +
             '<span class="mono" style="font-size:11px;color:var(--muted)">' + esc(dateBadgeText) + '</span>' +
           '</div>' +
           '<div style="font-size:16px;font-weight:700;margin-top:8px">' + esc(item.route) + ' (' + esc(item.destinationCity) + ')</div>' +

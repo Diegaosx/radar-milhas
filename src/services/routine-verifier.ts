@@ -355,7 +355,7 @@ export async function verifyAndHealRoutine(options?: {
     }
   }
 
-  const [routes, programs, recentDrifts, playbooks, snapshotsLast24h, archivedSnapshotsCount] = await Promise.all([
+  const [routes, programs, recentDrifts, playbooks, snapshotsLast24h, totalActiveSnapshotsCount, archivedSnapshotsCount] = await Promise.all([
     prisma.monitoredRoute.findMany({ where: { active: true } }),
     prisma.programConfig.findMany({ orderBy: { program: "asc" } }),
     prisma.selectorDriftEvent.findMany({
@@ -370,6 +370,7 @@ export async function verifyAndHealRoutine(options?: {
     prisma.fareSnapshot.count({
       where: { scrapedAt: { gte: new Date(now.getTime() - 24 * 3_600_000) } },
     }),
+    prisma.fareSnapshot.count(),
     prisma.archivedFareSnapshot.count(),
   ]);
 
@@ -492,6 +493,7 @@ export async function verifyAndHealRoutine(options?: {
     activeRoutesCount: routes.length,
     staleRoutesCount: staleRoutes.length,
     snapshotsLast24h,
+    totalActiveSnapshotsCount,
     archivedSnapshotsCount,
     unresolvedDriftsCount: unresolvedDrifts.length,
     repairsApplied,

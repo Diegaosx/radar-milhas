@@ -23,6 +23,9 @@ describe("dashboard helpers", () => {
     expect(html).toContain("Ofertas detectadas");
     expect(html).toContain("focusDetectedDeals()");
     expect(html).toContain("id=\"offerProgramFilter\"");
+    expect(html).toContain("Tarifas Salvas");
+    expect(html).toContain("totalActiveSnapshotsCount");
+    expect(html).toContain("(historico)");
     expect(html).toContain("formatMultilineHtml");
     expect(html).toContain("id=\"previewModal\"");
     expect(html).toContain("copyWhatsappText()");
