@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Radar Milhas Auto-Coletor",
+  "version": "1.0.0",
+  "description": "Coleta automatica de tarifas em milhas (Smiles, TudoAzul e LATAM Pass) no navegador real para o Radar Milhas.",
+  "permissions": [
+    "alarms",
+    "tabs",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://milhas.hubagy.com/*",
+    "https://www.smiles.com.br/*",
+    "https://www.latamairlines.com/*",
+    "https://www.voeazul.com.br/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Radar Milhas Auto-Coletor"
+  }
+}

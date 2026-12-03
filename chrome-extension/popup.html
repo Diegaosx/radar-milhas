@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Radar Milhas Auto-Coletor</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        width: 360px;
+        margin: 0;
+        padding: 14px;
+        background: #0f172a;
+        color: #f8fafc;
+        font-size: 13px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 10px;
+        color: #38bdf8;
+      }
+      .card {
+        background: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 8px;
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      label {
+        display: block;
+        font-size: 11px;
+        color: #94a3b8;
+        margin-bottom: 4px;
+      }
+      input[type="text"],
+      input[type="password"],
+      input[type="number"] {
+        width: 100%;
+        box-sizing: border-box;
+        background: #0f172a;
+        color: #f8fafc;
+        border: 1px solid #475569;
+        border-radius: 6px;
+        padding: 6px 8px;
+        margin-bottom: 8px;
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .programs {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+      .programs label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: #e2e8f0;
+        margin: 0;
+        font-size: 12px;
+      }
+      button {
+        border: none;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        flex: 1;
+      }
+      .btn-primary {
+        background: #0284c7;
+        color: #ffffff;
+      }
+      .btn-secondary {
+        background: #10b981;
+        color: #052e16;
+      }
+      .status-line {
+        font-size: 12px;
+        color: #cbd5e1;
+        margin-bottom: 6px;
+      }
+      .logs {
+        max-height: 150px;
+        overflow-y: auto;
+        font-size: 11px;
+        color: #cbd5e1;
+        border-top: 1px solid #334155;
+        padding-top: 6px;
+      }
+      .log-item {
+        margin-bottom: 4px;
+        line-height: 1.35;
+      }
+      .badge-ok { color: #34d399; }
+      .badge-err { color: #f87171; }
+      .badge-muted { color: #94a3b8; }
+    </style>
+  </head>
+  <body>
+    <h1>Radar Milhas Auto-Coletor</h1>
+
+    <div class="card">
+      <div class="row">
+        <label for="enabled" style="margin:0;color:#e2e8f0;font-size:12px;">Coleta automatica em segundo plano</label>
+        <input id="enabled" type="checkbox" />
+      </div>
+
+      <label for="apiBaseUrl">URL da API</label>
+      <input id="apiBaseUrl" type="text" placeholder="https://milhas.hubagy.com" />
+
+      <label for="adminToken">Token Admin (Bearer)</label>
+      <input id="adminToken" type="password" placeholder="Cole seu token aqui" />
+
+      <label for="intervalMinutes">Intervalo entre coletas (minutos)</label>
+      <input id="intervalMinutes" type="number" min="1" max="120" value="5" />
+
+      <label>Programas ativos</label>
+      <div class="programs">
+        <label><input type="checkbox" name="program" value="SMILES" /> Smiles</label>
+        <label><input type="checkbox" name="program" value="TUDOAZUL" /> Azul</label>
+        <label><input type="checkbox" name="program" value="LATAM_PASS" /> LATAM</label>
+      </div>
+
+      <div class="row" style="margin-bottom:0;">
+        <button id="saveBtn" class="btn-primary">Salvar Configuracao</button>
+        <button id="runNowBtn" class="btn-secondary">Coletar Agora</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="statusSummary" class="status-line">Carregando status...</div>
+      <div id="logsContainer" class="logs"></div>
+    </div>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
