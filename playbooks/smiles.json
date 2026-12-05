@@ -21,21 +21,20 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 30,
+  "version": 32,
   "batchSteps": [
     {
       "id": "wait-hydration",
       "action": "wait",
       "locators": [],
       "timeoutMs": 1000,
-      "waitAfterMs": 5000,
-      "description": "Aguardar hidratacao do widget de busca Smiles"
+      "description": "Aguardar hidratacao do widget de busca Smiles",
+      "waitAfterMs": 5000
     },
     {
       "id": "clear-destination",
       "value": "",
       "action": "fill",
-      "optional": true,
       "locators": [
         {
           "value": "#inp_flightDestination_1",
@@ -50,6 +49,7 @@
           "strategy": "ariaLabel"
         }
       ],
+      "optional": true,
       "timeoutMs": 15000,
       "description": "Limpar destino em cache para evitar colisao origin=destination ao selecionar origem",
       "waitAfterMs": 300
@@ -86,6 +86,14 @@
         },
         {
           "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
+          "strategy": "css"
+        },
+        {
+          "value": ".smls-multisearch-input-dropdown-list-item",
+          "strategy": "css"
+        },
+        {
+          "value": "button:has-text('flight')",
           "strategy": "css"
         }
       ],
@@ -125,6 +133,14 @@
         },
         {
           "value": "#search-input-dropdown-inp_flightDestination_1 button:has-text('flight')",
+          "strategy": "css"
+        },
+        {
+          "value": ".smls-multisearch-input-dropdown-list-item",
+          "strategy": "css"
+        },
+        {
+          "value": "button:has-text('flight')",
           "strategy": "css"
         }
       ],
@@ -167,8 +183,8 @@
         }
       ],
       "timeoutMs": 5000,
-      "waitAfterMs": 1000,
       "description": "Selecionar dia de ida usando data-testid calendar-day-YYYY-MM-DD",
+      "waitAfterMs": 1000,
       "nextMonthLocators": [
         {
           "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next'], button:has-text('navigate_next')",
@@ -191,8 +207,8 @@
         }
       ],
       "timeoutMs": 5000,
-      "waitAfterMs": 800,
       "description": "Selecionar dia de volta usando data-testid calendar-day-YYYY-MM-DD",
+      "waitAfterMs": 800,
       "nextMonthLocators": [
         {
           "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next'], button:has-text('navigate_next')",
