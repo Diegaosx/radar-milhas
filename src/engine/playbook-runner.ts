@@ -107,12 +107,17 @@ async function detectGuardFailure(
   }
 
   let bodyText = "";
-  try {
-    const title = await page.title().catch(() => "");
-    const body = await page.locator("body").innerText({ timeout: 1500 });
-    bodyText = `${title}\n${body}`.toLowerCase();
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.waitForLoadState("domcontentloaded", { timeout: 2500 }).catch(() => {});
+    try {
+      const title = await page.title().catch(() => "");
+      const body = await page.locator("body").innerText({ timeout: 2000 });
+      bodyText = `${title}\n${body}`.toLowerCase();
+      break;
+    } catch {
+      if (attempt === 1) return null;
+      await page.waitForTimeout(350);
+    }
   }
 
   for (const antiBot of guards.antiBotTextIncludes ?? []) {

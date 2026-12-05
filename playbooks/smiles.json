@@ -12,6 +12,7 @@
       "captcha",
       "Verify you are human",
       "Validação de segurança",
+      "Só um instante",
       "Eu sou humano"
     ],
     "expiredTextIncludes": [
@@ -21,7 +22,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 33,
+  "version": 34,
   "batchSteps": [
     {
       "id": "wait-hydration",
