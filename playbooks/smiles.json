@@ -22,7 +22,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 35,
+  "version": 36,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -86,19 +86,11 @@
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item button",
-          "strategy": "css"
-        },
-        {
           "value": "button:has-text('flight')",
-          "strategy": "css"
-        },
-        {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         }
       ],
-      "timeoutMs": 6000,
+      "timeoutMs": 10000,
       "description": "Selecionar primeira sugestao de origem no autocomplete (obrigatorio para habilitar busca)",
       "waitAfterMs": 800
     },
@@ -133,19 +125,11 @@
           "strategy": "css"
         },
         {
-          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item button",
-          "strategy": "css"
-        },
-        {
           "value": "button:has-text('flight')",
-          "strategy": "css"
-        },
-        {
-          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         }
       ],
-      "timeoutMs": 6000,
+      "timeoutMs": 10000,
       "description": "Selecionar sugestao de destino no autocomplete",
       "waitAfterMs": 600
     },
