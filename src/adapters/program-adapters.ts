@@ -27,12 +27,32 @@ function mapEconomilhaProgram(label: string): { program: ProgramCode; airline: s
   return null;
 }
 
+async function readLocatorTextsDuringNavigation(page: Page, selector: string): Promise<string[]> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => undefined);
+    try {
+      return await page.locator(selector).allInnerTexts();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isNavRace = /execution context was destroyed|most likely because of a navigation/i.test(msg);
+      if (!isNavRace || attempt === 1) {
+        return [];
+      }
+      await page.waitForTimeout(800);
+    }
+  }
+  return [];
+}
+
 export class SmilesAdapter extends PlaybookProgramAdapter {
   readonly program = "SMILES" as const;
   readonly defaultAirline = "GOL";
 
   protected async extractFromDom(req: ScanRequest, page: Page): Promise<FareCandidate[]> {
-    const blocks = await page.locator("article, [data-testid*='flight'], .flight-card").allInnerTexts();
+    const blocks = await readLocatorTextsDuringNavigation(
+      page,
+      "article, [data-testid*='flight'], .flight-card",
+    );
     const candidates: FareCandidate[] = [];
     for (const text of blocks.slice(0, 20)) {
       const milesMatch = /([\d.]{4,})\s*milhas/i.exec(text);

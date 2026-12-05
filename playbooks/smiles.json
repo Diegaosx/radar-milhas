@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 29,
+  "version": 30,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -220,7 +220,7 @@
       ],
       "timeoutMs": 6000,
       "description": "Disparar busca de voos Smiles",
-      "waitAfterMs": 2000
+      "waitAfterMs": 3500
     }
   ],
   "requiresAuth": false,
