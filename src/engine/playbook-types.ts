@@ -25,6 +25,7 @@ export interface BatchStep {
   value?: string;
   locators: LocatorStrategy[];
   nextMonthLocators?: LocatorStrategy[];
+  reopenLocators?: LocatorStrategy[];
   optional?: boolean;
   waitAfterMs?: number;
   timeoutMs?: number;

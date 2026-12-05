@@ -247,9 +247,26 @@ async function executeSingleStep(
 
   if (step.action === "pickDateByLabel") {
     const maxMonths = 6;
+    let reopened = false;
     for (let m = 0; m <= maxMonths; m += 1) {
       const attemptTimeoutMs = m === 0 ? timeoutMs : 1500;
-      const target = await resolveFirstWorkingLocator(page, step.locators, vars, attemptTimeoutMs);
+      let target = await resolveFirstWorkingLocator(page, step.locators, vars, attemptTimeoutMs);
+      if (!target && m === 0 && !reopened && step.reopenLocators?.length) {
+        const calendarVisible = await page
+          .locator("[data-testid^='calendar-day-'], [role='gridcell']")
+          .first()
+          .isVisible()
+          .catch(() => false);
+        if (!calendarVisible) {
+          reopened = true;
+          const opener = await resolveFirstWorkingLocator(page, step.reopenLocators, vars, 2000);
+          if (opener) {
+            await opener.click({ timeout: 3000 }).catch(() => {});
+            await page.waitForTimeout(400);
+            target = await resolveFirstWorkingLocator(page, step.locators, vars, 2000);
+          }
+        }
+      }
       if (target) {
         try {
           await target.click({ timeout: timeoutMs });
@@ -259,7 +276,7 @@ async function executeSingleStep(
         if (step.waitAfterMs) await page.waitForTimeout(step.waitAfterMs);
         return true;
       }
-      if (!step.nextMonthLocators?.length) break;
+      if (m === maxMonths || !step.nextMonthLocators?.length) break;
       const nextBtn = await resolveFirstWorkingLocator(page, step.nextMonthLocators, vars, 1500);
       if (!nextBtn) break;
       try {

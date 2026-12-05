@@ -21,7 +21,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 32,
+  "version": 33,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -185,9 +185,23 @@
       "timeoutMs": 5000,
       "description": "Selecionar dia de ida usando data-testid calendar-day-YYYY-MM-DD",
       "waitAfterMs": 1000,
+      "reopenLocators": [
+        {
+          "value": "#startDateId_3",
+          "strategy": "css"
+        },
+        {
+          "value": "Data de ida",
+          "strategy": "ariaLabel"
+        }
+      ],
       "nextMonthLocators": [
         {
-          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next'], button:has-text('navigate_next')",
+          "value": "button:has-text('navigate_next')",
+          "strategy": "css"
+        },
+        {
+          "value": "[data-testid='arrow-next']",
           "strategy": "css"
         }
       ]
@@ -209,9 +223,23 @@
       "timeoutMs": 5000,
       "description": "Selecionar dia de volta usando data-testid calendar-day-YYYY-MM-DD",
       "waitAfterMs": 800,
+      "reopenLocators": [
+        {
+          "value": "#endDateId_3",
+          "strategy": "css"
+        },
+        {
+          "value": "Data de volta",
+          "strategy": "ariaLabel"
+        }
+      ],
       "nextMonthLocators": [
         {
-          "value": "[data-testid='arrow-next'], button[title='next'], button[aria-label='next'], button:has-text('navigate_next')",
+          "value": "button:has-text('navigate_next')",
+          "strategy": "css"
+        },
+        {
+          "value": "[data-testid='arrow-next']",
           "strategy": "css"
         }
       ]
