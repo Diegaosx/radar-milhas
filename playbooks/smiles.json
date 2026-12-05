@@ -22,7 +22,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 34,
+  "version": 35,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -75,26 +75,26 @@
       ],
       "timeoutMs": 12000,
       "description": "Preencher aeroporto de origem",
-      "waitAfterMs": 1200
+      "waitAfterMs": 1500
     },
     {
       "id": "pick-origin-option",
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
-          "strategy": "css"
-        },
-        {
           "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
           "strategy": "css"
         },
         {
-          "value": ".smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item button",
           "strategy": "css"
         },
         {
           "value": "button:has-text('flight')",
+          "strategy": "css"
+        },
+        {
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         }
       ],
@@ -129,19 +129,19 @@
       "action": "click",
       "locators": [
         {
-          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
-          "strategy": "css"
-        },
-        {
           "value": "#search-input-dropdown-inp_flightDestination_1 button:has-text('flight')",
           "strategy": "css"
         },
         {
-          "value": ".smls-multisearch-input-dropdown-list-item",
+          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item button",
           "strategy": "css"
         },
         {
           "value": "button:has-text('flight')",
+          "strategy": "css"
+        },
+        {
+          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list-item",
           "strategy": "css"
         }
       ],
