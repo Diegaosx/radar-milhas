@@ -22,7 +22,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 36,
+  "version": 38,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -40,20 +40,12 @@
         {
           "value": "#inp_flightDestination_1",
           "strategy": "css"
-        },
-        {
-          "value": "Destino",
-          "strategy": "label"
-        },
-        {
-          "value": "Destino",
-          "strategy": "ariaLabel"
         }
       ],
-      "optional": true,
-      "timeoutMs": 15000,
-      "description": "Limpar destino em cache para evitar colisao origin=destination ao selecionar origem",
-      "waitAfterMs": 300
+      "optional": false,
+      "timeoutMs": 25000,
+      "description": "Aguardar hidratacao do widget e limpar destino em cache para evitar colisao origin=destination ao selecionar origem",
+      "waitAfterMs": 500
     },
     {
       "id": "fill-origin",
@@ -75,12 +67,16 @@
       ],
       "timeoutMs": 12000,
       "description": "Preencher aeroporto de origem",
-      "waitAfterMs": 1500
+      "waitAfterMs": 2000
     },
     {
       "id": "pick-origin-option",
       "action": "click",
       "locators": [
+        {
+          "value": "#search-input-dropdown-inp_flightOrigin_1 .smls-multisearch-input-dropdown-list:not(.with-history) button:has-text('flight')",
+          "strategy": "css"
+        },
         {
           "value": "#search-input-dropdown-inp_flightOrigin_1 button:has-text('flight')",
           "strategy": "css"
@@ -90,7 +86,7 @@
           "strategy": "css"
         }
       ],
-      "timeoutMs": 10000,
+      "timeoutMs": 12000,
       "description": "Selecionar primeira sugestao de origem no autocomplete (obrigatorio para habilitar busca)",
       "waitAfterMs": 800
     },
@@ -114,12 +110,16 @@
       ],
       "timeoutMs": 5000,
       "description": "Preencher aeroporto de destino",
-      "waitAfterMs": 1200
+      "waitAfterMs": 1800
     },
     {
       "id": "pick-destination-option",
       "action": "click",
       "locators": [
+        {
+          "value": "#search-input-dropdown-inp_flightDestination_1 .smls-multisearch-input-dropdown-list:not(.with-history) button:has-text('flight')",
+          "strategy": "css"
+        },
         {
           "value": "#search-input-dropdown-inp_flightDestination_1 button:has-text('flight')",
           "strategy": "css"
@@ -129,7 +129,7 @@
           "strategy": "css"
         }
       ],
-      "timeoutMs": 10000,
+      "timeoutMs": 12000,
       "description": "Selecionar sugestao de destino no autocomplete",
       "waitAfterMs": 600
     },
