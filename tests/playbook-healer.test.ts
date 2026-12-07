@@ -38,4 +38,21 @@ describe("playbook self-healing", () => {
     const patched = applyHealedLocatorToStep(step, { strategy: "ariaLabel", value: "Origem" });
     expect(patched.locators).toHaveLength(1);
   });
+
+  it("does not heal pickDateByLabel steps with date input labels", () => {
+    const step: BatchStep = {
+      id: "pick-outbound-date",
+      action: "pickDateByLabel",
+      description: "Selecionar dia de ida usando data-testid calendar-day-YYYY-MM-DD",
+      value: "{{outboundDate}}",
+      locators: [{ strategy: "css", value: "[data-testid='calendar-day-{{outboundDate}}']" }],
+    };
+
+    const candidates: DomCandidateElement[] = [
+      { tag: "input", ariaLabel: "Data de ida", id: "startDateId_3", text: "" },
+      { tag: "button", role: "gridcell", text: "28" },
+    ];
+
+    expect(findHealedLocator(step, candidates)).toBeNull();
+  });
 });

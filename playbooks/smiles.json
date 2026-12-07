@@ -22,7 +22,7 @@
   },
   "baseUrl": "https://www.smiles.com.br/portal/home",
   "program": "SMILES",
-  "version": 38,
+  "version": 40,
   "batchSteps": [
     {
       "id": "wait-hydration",
@@ -150,8 +150,9 @@
           "strategy": "ariaLabel"
         }
       ],
-      "timeoutMs": 4000,
-      "description": "Abrir seletor de datas"
+      "timeoutMs": 6000,
+      "description": "Abrir seletor de datas",
+      "waitAfterMs": 600
     },
     {
       "id": "pick-outbound-date",
@@ -161,13 +162,9 @@
         {
           "value": "[data-testid='calendar-day-{{outboundDate}}']",
           "strategy": "css"
-        },
-        {
-          "value": "calendar-day-{{outboundDate}}",
-          "strategy": "ariaLabel"
         }
       ],
-      "timeoutMs": 5000,
+      "timeoutMs": 10000,
       "description": "Selecionar dia de ida usando data-testid calendar-day-YYYY-MM-DD",
       "waitAfterMs": 1000,
       "reopenLocators": [
@@ -182,11 +179,11 @@
       ],
       "nextMonthLocators": [
         {
-          "value": "button:has-text('navigate_next')",
+          "value": "[data-testid='arrow-next']",
           "strategy": "css"
         },
         {
-          "value": "[data-testid='arrow-next']",
+          "value": "button:has-text('navigate_next')",
           "strategy": "css"
         }
       ]
@@ -199,13 +196,9 @@
         {
           "value": "[data-testid='calendar-day-{{inboundDate}}']",
           "strategy": "css"
-        },
-        {
-          "value": "calendar-day-{{inboundDate}}",
-          "strategy": "ariaLabel"
         }
       ],
-      "timeoutMs": 5000,
+      "timeoutMs": 10000,
       "description": "Selecionar dia de volta usando data-testid calendar-day-YYYY-MM-DD",
       "waitAfterMs": 800,
       "reopenLocators": [
@@ -220,11 +213,11 @@
       ],
       "nextMonthLocators": [
         {
-          "value": "button:has-text('navigate_next')",
+          "value": "[data-testid='arrow-next']",
           "strategy": "css"
         },
         {
-          "value": "[data-testid='arrow-next']",
+          "value": "button:has-text('navigate_next')",
           "strategy": "css"
         }
       ]

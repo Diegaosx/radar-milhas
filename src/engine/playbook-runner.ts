@@ -254,7 +254,7 @@ async function executeSingleStep(
     const maxMonths = 6;
     let reopened = false;
     for (let m = 0; m <= maxMonths; m += 1) {
-      const attemptTimeoutMs = m === 0 ? timeoutMs : 1500;
+      const attemptTimeoutMs = m === 0 ? timeoutMs : Math.min(timeoutMs, 2500);
       let target = await resolveFirstWorkingLocator(page, step.locators, vars, attemptTimeoutMs);
       if (!target && m === 0 && !reopened && step.reopenLocators?.length) {
         const calendarVisible = await page
@@ -282,14 +282,14 @@ async function executeSingleStep(
         return true;
       }
       if (m === maxMonths || !step.nextMonthLocators?.length) break;
-      const nextBtn = await resolveFirstWorkingLocator(page, step.nextMonthLocators, vars, 1500);
+      const nextBtn = await resolveFirstWorkingLocator(page, step.nextMonthLocators, vars, 2000);
       if (!nextBtn) break;
       try {
-        await nextBtn.click({ timeout: 3000 });
+        await nextBtn.click({ timeout: 5000 });
       } catch {
         return false;
       }
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(400);
     }
     return false;
   }

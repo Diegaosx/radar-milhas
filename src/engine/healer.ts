@@ -55,6 +55,11 @@ export function findHealedLocator(
   step: BatchStep,
   candidates: DomCandidateElement[],
 ): LocatorStrategy | null {
+  // Date-picker steps use templated YYYY-MM-DD cell locators; static candidate text matches inputs like "Data de ida".
+  if (step.action === "pickDateByLabel") {
+    return null;
+  }
+
   const hintTexts: string[] = [step.description, step.id];
   for (const loc of step.locators) {
     if ("value" in loc) hintTexts.push(loc.value);
